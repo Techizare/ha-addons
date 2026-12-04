@@ -1,5 +1,6 @@
 /* orchard-conditions-card  (v1.1, 4 December 2026)
  *
+ * v1.1.1: landmark moons are no longer enlarged; the gold pill marks them.
  * v1.1: the UV row shows the day's peak UV index as a number, coloured on the
  * WHO / NIWA scale (low, moderate, high, very high, extreme), from Open-Meteo
  * daily uv_index_max at HA's home coordinates (no key; NIWA's UV API needs
@@ -49,7 +50,7 @@
  *   demo: true                   # synthetic data, for previews
  */
 (() => {
-const OCC_VERSION = "1.1";
+const OCC_VERSION = "1.1.1";
 const DAY = 86400000;
 
 const LEVELS = {
@@ -101,7 +102,7 @@ ha-card { padding:14px 14px 12px; overflow:hidden; }
 .c.fc { outline:1.5px dashed var(--secondary-text-color); outline-offset:-1.5px; opacity:.85; }
 .c.sel { box-shadow:0 0 0 2px var(--primary-text-color); z-index:1; }
 .c.moon { background:none; font-size:13px; overflow:visible; opacity:.7; }
-.c.moon.lm { font-size:18px; opacity:1; }
+.c.moon.lm { opacity:1; }
 .c.moon.lm.pill { background:rgba(242,179,61,.28); box-shadow:inset 0 0 0 1.5px rgba(242,179,61,.8); }
 .flip { display:inline-block; transform:scaleX(-1); }
 .c.imm { background:none; outline:1.5px dashed #f2b33d; outline-offset:-1.5px; }
