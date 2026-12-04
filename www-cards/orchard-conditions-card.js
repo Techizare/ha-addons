@@ -1,5 +1,7 @@
 /* orchard-conditions-card  (v1.1, 4 December 2026)
  *
+ * v1.2: fire danger is a step line across Low … Extreme lanes, like pollen;
+ *       tomorrow's forecast level is dashed.
  * v1.1.1: landmark moons are no longer enlarged; the gold pill marks them.
  * v1.1: the UV row shows the day's peak UV index as a number, coloured on the
  * WHO / NIWA scale (low, moderate, high, very high, extreme), from Open-Meteo
@@ -50,7 +52,7 @@
  *   demo: true                   # synthetic data, for previews
  */
 (() => {
-const OCC_VERSION = "1.1.1";
+const OCC_VERSION = "1.2";
 const DAY = 86400000;
 
 const LEVELS = {
@@ -398,7 +400,7 @@ class OrchardConditionsCard extends HTMLElement {
       <div></div>${hd}
       ${row("Lows °C", lowCells)}
       ${species ? "" : row("Pollen", polCells)}
-      ${row("Fire", fireCells)}
+      ${fire.some(Boolean) ? "" : row("Fire", fireCells)}
       ${U ? "" : row("UV", uvCells)}
       ${row("Moon", moonCells)}
     </div>`;
@@ -413,6 +415,7 @@ class OrchardConditionsCard extends HTMLElement {
     // --- lows chart + species ---
     const chart = this._chart(temp, days0, width, labW, N, fc);
     const uvChart = U ? this._uvChart(days0, width, labW, N, tomorrow0) : "";
+    const fireChart = this._fireChart(fire, days0, width, labW, N, fc.fireTom);
 
     // --- detail / summary ---
     let detail = "";
@@ -446,7 +449,7 @@ class OrchardConditionsCard extends HTMLElement {
     else if (have(uv)) bits.push(`UV burn risk on ${cnt(uv, (v) => v.r === 1)} days`);
     const sum = bits.length ? `<div class="sum">Last ${n} days: ${esc(bits.join(" · "))}. Tap a day for detail.</div>` : "";
 
-    return grid + legend + uvChart + species + chart + detail + sum;
+    return grid + legend + uvChart + fireChart + species + chart + detail + sum;
   }
 
   // Each species' level per day, from the pollen sensor's attribute lists,
@@ -514,6 +517,42 @@ class OrchardConditionsCard extends HTMLElement {
       <svg viewBox="0 0 ${W} ${H}" height="${H}" preserveAspectRatio="none" data-w="${W}" data-lab="${labW}" data-n="${N}">
       <defs><pattern id="occnd" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1" height="4" fill="var(--occ-grid)"/></pattern></defs>${g}</svg>
       <div class="legend">${legend.join("")}</div>${more}`;
+  }
+
+  // Daily worst fire danger as a step line over the five NZ levels.
+  _fireChart(fire, days0, width, labW, N, fireTom) {
+    if (!fire.some(Boolean)) return "";
+    const L = LEVELS.fire, n = days0.length;
+    const W = width - 28, laneH = 22, H = laneH * 5 + 6;
+    const colW = (W - labW) / N;
+    const x = (i) => labW + colW * (i + 0.5);
+    const laneTop = (r) => 3 + (4 - r) * laneH;
+    const yc = (r) => laneTop(r) + laneH / 2 - 1;
+    let g = "";
+    L.order.forEach((k, r) => {
+      g += `<rect x="${labW}" y="${laneTop(r)}" width="${W - labW}" height="${laneH - 2}" rx="4" fill="${L.color[k]}" opacity=".14"/>`;
+      g += `<text x="${labW - 6}" y="${yc(r) + 3}" text-anchor="end" style="fill:${k === "high" ? "#b88400" : L.color[k]}">${L.label[k]}</text>`;
+    });
+    // one segment per day in that day's colour, joined by verticals
+    let prev = null;
+    fire.forEach((v, i) => {
+      if (!v) { prev = null; g += `<rect x="${x(i) - colW / 2}" y="3" width="${colW}" height="${laneH * 5 - 2}" fill="url(#occfnd)"/>`; return; }
+      const X0 = x(i) - colW / 2, X1 = x(i) + colW / 2, Y = yc(v.r), col = L.color[v.s];
+      if (prev) g += `<line x1="${X0}" y1="${yc(prev.r)}" x2="${X0}" y2="${Y}" stroke="var(--secondary-text-color)" stroke-width="1.5" opacity=".6"/>`;
+      g += `<line x1="${X0}" y1="${Y}" x2="${X1}" y2="${Y}" stroke="${col}" stroke-width="3" stroke-linecap="round"><title>${fmtDay(days0[i])}: ${L.label[v.s]}</title></line>`;
+      prev = v;
+    });
+    const tr = L.order.indexOf(fireTom);
+    if (tr >= 0) {
+      const X0 = x(n) - colW / 2, X1 = x(n) + colW / 2;
+      if (prev && fire[n - 1]) g += `<line x1="${X0}" y1="${yc(prev.r)}" x2="${X0}" y2="${yc(tr)}" stroke="var(--secondary-text-color)" stroke-width="1.5" stroke-dasharray="2 2" opacity=".6"/>`;
+      g += `<line x1="${X0}" y1="${yc(tr)}" x2="${X1}" y2="${yc(tr)}" stroke="${L.color[fireTom]}" stroke-width="3" stroke-dasharray="3 2"><title>Tomorrow: ${L.label[fireTom]}</title></line>`;
+    }
+    if (this._sel !== null) g = `<rect x="${x(this._sel) - colW / 2}" y="0" width="${colW}" height="${H}" fill="var(--primary-text-color)" opacity=".07"/>` + g;
+    const today = fire[n - 1];
+    return `<div class="sec"><span>Fire danger</span><span>${today ? `today ${L.label[today.s].toLowerCase()}` : ""}${tr >= 0 ? `, tomorrow ${L.label[fireTom].toLowerCase()}` : ""}</span></div>
+      <svg viewBox="0 0 ${W} ${H}" height="${H}" preserveAspectRatio="none" data-w="${W}" data-lab="${labW}" data-n="${N}">
+      <defs><pattern id="occfnd" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1" height="4" fill="var(--occ-grid)"/></pattern></defs>${g}</svg>`;
   }
 
   // Daily peak UV index as a line over the WHO bands, forecast dashed.
