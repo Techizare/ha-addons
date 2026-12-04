@@ -1,4 +1,13 @@
-/* orchard-conditions-card  (v1.0, 4 December 2026)
+/* orchard-conditions-card  (v1.1, 4 December 2026)
+ *
+ * v1.1: the UV row shows the day's peak UV index as a number, coloured on the
+ * WHO / NIWA scale (low, moderate, high, very high, extreme), from Open-Meteo
+ * daily uv_index_max at HA's home coordinates (no key; NIWA's UV API needs
+ * one). Past days and tomorrow's forecast come from one call, cached for an
+ * hour. Without Open-Meteo it falls back to MetService's burn-risk flag.
+ * The moon row has an emoji every day; the four landmark nights (new, first
+ * quarter, full, last quarter) sit on a gold pill and are drawn larger. Moon
+ * emoji are mirrored in the southern hemisphere so they match the sky.
  *
  * Replaces the four tiles in Garden › Orchard conditions (frost, pollen, fire
  * danger, moon). Those tiles opened Home Assistant's default history for an
@@ -40,7 +49,7 @@
  *   demo: true                   # synthetic data, for previews
  */
 (() => {
-const OCC_VERSION = "1.0";
+const OCC_VERSION = "1.1";
 const DAY = 86400000;
 
 const LEVELS = {
@@ -56,6 +65,10 @@ const LEVELS = {
     label: { 0: "Safe all day", 1: "Burn risk" },
     color: { 0: "var(--occ-none)", 1: "#9b59d0" } },
 };
+// WHO UV index categories, as NIWA uses them
+const UVI = [[3, "Low", "#3ea72d", "#fff"], [6, "Moderate", "#f4d10b", "#3a3000"], [8, "High", "#f18b00", "#fff"], [11, "Very high", "#e53210", "#fff"], [99, "Extreme", "#9b4dca", "#fff"]];
+const uviCat = (v) => UVI.find(([lim]) => v < lim);
+const OM_CACHE = new Map();
 const MOON = [
   ["🌑", "New moon"], ["🌒", "Waxing crescent"], ["🌓", "First quarter"], ["🌔", "Waxing gibbous"],
   ["🌕", "Full moon"], ["🌖", "Waning gibbous"], ["🌗", "Last quarter"], ["🌘", "Waning crescent"],
@@ -87,7 +100,10 @@ ha-card { padding:14px 14px 12px; overflow:hidden; }
 .c.nd { background:repeating-linear-gradient(45deg, transparent 0 3px, var(--occ-grid) 3px 4px); }
 .c.fc { outline:1.5px dashed var(--secondary-text-color); outline-offset:-1.5px; opacity:.85; }
 .c.sel { box-shadow:0 0 0 2px var(--primary-text-color); z-index:1; }
-.c.moon { background:none; font-size:13px; overflow:visible; }
+.c.moon { background:none; font-size:13px; overflow:visible; opacity:.7; }
+.c.moon.lm { font-size:18px; opacity:1; }
+.c.moon.lm.pill { background:rgba(242,179,61,.28); box-shadow:inset 0 0 0 1.5px rgba(242,179,61,.8); }
+.flip { display:inline-block; transform:scaleX(-1); }
 .c.imm { background:none; outline:1.5px dashed #f2b33d; outline-offset:-1.5px; }
 .sp { font-size:11px; }
 .more { all:unset; cursor:pointer; font-size:12px; color:var(--primary-color); margin-top:6px; display:inline-block; }
@@ -117,6 +133,14 @@ function moonAt(t) {
   const age = ((((t - ref) / DAY) % syn) + syn) % syn;
   return { age, idx: Math.floor((age / syn) * 8 + 0.5) % 8 };
 }
+// Index (0 new, 2 first quarter, 4 full, 6 last quarter) if that exact phase
+// falls inside the local day starting at t, else null.
+function landmark(t) {
+  const syn = 29.530588853, a = moonAt(t).age, b = moonAt(addDays(t, 1)).age;
+  if (b < a) return 0;
+  for (const k of [1, 2, 3]) { const x = (k * syn) / 4; if (a < x && x <= b) return k * 2; }
+  return null;
+}
 
 class OrchardConditionsCard extends HTMLElement {
   setConfig(c) {
@@ -126,7 +150,7 @@ class OrchardConditionsCard extends HTMLElement {
       temperature: "sensor.hamilton_temperature",
       low_tomorrow: "sensor.hamilton_low_temperature_tomorrow",
       high_tomorrow: "sensor.hamilton_high_temperature_tomorrow",
-      frost_warn: 3, frost_alarm: 0, title: "Orchard conditions",
+      frost_warn: 3, frost_alarm: 0, title: "Orchard conditions", uv_source: "open-meteo",
     }, c || {});
     let saved = null;
     try { saved = parseInt(localStorage.getItem("occ-range"), 10); } catch (e) { /* private mode */ }
@@ -156,6 +180,11 @@ class OrchardConditionsCard extends HTMLElement {
   }
   disconnectedCallback() { if (this._ro) { this._ro.disconnect(); this._ro = null; } }
 
+  _moonGlyph(e) {
+    const lat = this._c.latitude ?? this._hass?.config?.latitude;
+    return lat < 0 ? `<span class="flip">${e}</span>` : e;
+  }
+
   // ---------- data ----------
   async _load() {
     const maxDays = 60;
@@ -173,7 +202,7 @@ class OrchardConditionsCard extends HTMLElement {
     const iso = (t) => new Date(t).toISOString();
     const enums = [c.pollen, c.fire, c.uv].filter(Boolean);
     const today0 = midnight(end);
-    const [hist, stats, todayT] = await Promise.all([
+    const [hist, stats, todayT, om] = await Promise.all([
       h.callWS({ type: "history/history_during_period", start_time: iso(start), end_time: iso(end),
         entity_ids: enums, minimal_response: false, no_attributes: false, significant_changes_only: false }),
       c.temperature ? h.callWS({ type: "recorder/statistics_during_period", start_time: iso(start), end_time: iso(end),
@@ -181,6 +210,7 @@ class OrchardConditionsCard extends HTMLElement {
       // today's day statistic only exists once the day is over, so read today from state history
       c.temperature ? h.callWS({ type: "history/history_during_period", start_time: iso(today0), end_time: iso(end),
         entity_ids: [c.temperature], minimal_response: true, no_attributes: true }) : Promise.resolve({}),
+      c.uv_source === "open-meteo" ? this._openMeteo().catch(() => null) : Promise.resolve(null),
     ]);
     const rows = (id) => (hist[id] || []).map((e) => ({ s: e.s, a: e.a, t: (e.lu ?? e.lc) * 1000 }));
     // a day where min equals max is a sensor that stopped updating, not weather
@@ -188,7 +218,21 @@ class OrchardConditionsCard extends HTMLElement {
       .map((r) => ({ t: typeof r.start === "number" ? r.start : Date.parse(r.start), min: r.min, max: r.max, mean: r.mean }));
     const tv = (todayT[c.temperature] || []).map((e) => parseFloat(e.s)).filter((v) => !isNaN(v));
     if (tv.length && !temp.some((r) => midnight(r.t) === today0)) temp.push({ t: today0, min: Math.min(...tv), max: Math.max(...tv), partial: true });
-    return { start, end, pollen: rows(c.pollen), fire: rows(c.fire), uv: rows(c.uv), temp };
+    return { start, end, pollen: rows(c.pollen), fire: rows(c.fire), uv: rows(c.uv), temp, uvi: om };
+  }
+
+  // Daily peak UV index, past 60 days and tomorrow, keyed by local midnight.
+  async _openMeteo() {
+    const h = this._hass, c = this._c;
+    const lat = c.latitude ?? h.config.latitude, lon = c.longitude ?? h.config.longitude;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=uv_index_max&past_days=60&forecast_days=2&timezone=auto`;
+    const hit = OM_CACHE.get(url);
+    if (hit && Date.now() - hit.t < 3600e3) return hit.data;
+    const j = await (await fetch(url)).json();
+    const data = {};
+    (j.daily?.time || []).forEach((d, i) => { const v = j.daily.uv_index_max[i]; if (v != null) { const [Y, M, D] = d.split("-").map(Number); data[new Date(Y, M - 1, D).getTime()] = v; } });
+    OM_CACHE.set(url, { t: Date.now(), data });
+    return data;
   }
 
   // Worst level per local day. A state counts for a day if it was in force at
@@ -259,9 +303,13 @@ class OrchardConditionsCard extends HTMLElement {
         [polSpecies && `${pol === "high" && polA.high_allergens ? "High" : "Mainly"}: ${polSpecies}`, polA.moderate_allergens && pol === "high" && polA.high_allergens ? `moderate: ${polA.moderate_allergens}` : "", polA.imminent_allergens ? `coming: ${polA.imminent_allergens}` : ""].filter(Boolean).join(" · "), "wide"),
       chip(c.fire, "🔥", fire ? LEVELS.fire.color[fire] : "var(--occ-none)", "Fire danger", fire ? LEVELS.fire.label[fire] : "No data",
         fireTom && LEVELS.fire.label[fireTom] ? `Tomorrow ${LEVELS.fire.label[fireTom]}` : ""),
-      chip(c.uv, "☀️", uv === "dangerous" || uv === "dangerous_later" ? LEVELS.uv.color[1] : "var(--occ-none)", "UV",
-        uv === "dangerous" ? "Burn risk now" : uv === "dangerous_later" ? "Burn risk later" : uv && !BAD.has(uv) ? "Safe now" : "No data", ""),
-      chip(c.moon, MOON[moonIdx][0], "transparent", "Moon", MOON[moonIdx][1],
+      (() => {
+        const v = d?.uvi?.[today0], cat = v != null ? uviCat(v) : null;
+        const now = uv === "dangerous" ? "burn risk now" : uv === "dangerous_later" ? "burn risk later today" : uv && !BAD.has(uv) ? "safe now" : "";
+        return cat ? chip(c.uv, "☀️", cat[2], "UV index today", `${Math.round(v)} · ${cat[1]}`, now ? cap(now) : "")
+          : chip(c.uv, "☀️", uv === "dangerous" || uv === "dangerous_later" ? LEVELS.uv.color[1] : "var(--occ-none)", "UV", now ? cap(now) : "No data", "");
+      })(),
+      chip(c.moon, this._moonGlyph(MOON[moonIdx][0]), "transparent", "Moon", MOON[moonIdx][1],
         nextAt ? `${cap(nextName || "next")} moon ${fmtDay(Date.parse(nextAt), { weekday: "short", day: "numeric", month: "short" })}` : ""),
     ].join("");
 
@@ -284,6 +332,11 @@ class OrchardConditionsCard extends HTMLElement {
     }));
     root.querySelectorAll("[data-i]").forEach((el) => el.addEventListener("click", () => {
       const i = parseInt(el.dataset.i, 10); this._sel = this._sel === i ? null : i; this._render();
+    }));
+    root.querySelectorAll("svg[data-n]").forEach((sv) => sv.addEventListener("click", (e) => {
+      const b = sv.getBoundingClientRect(), W = +sv.dataset.w, lab = +sv.dataset.lab, N = +sv.dataset.n;
+      const px = ((e.clientX - b.left) / b.width) * W; if (px < lab) return;
+      const i = Math.floor((px - lab) / ((W - lab) / N)); if (i >= 0 && i < N) { this._sel = this._sel === i ? null : i; this._render(); }
     }));
     root.querySelectorAll("[data-sp]").forEach((el) => el.addEventListener("click", () => { this._allSp = !this._allSp; this._render(); }));
     root.querySelectorAll("[data-more]").forEach((el) => el.addEventListener("click", () => {
@@ -323,36 +376,42 @@ class OrchardConditionsCard extends HTMLElement {
     const polCells = pol.map((v, i) => (v ? cell(i, LEVELS.pollen.color[v.s], showNum ? v.s[0].toUpperCase() : "", "", LEVELS.pollen.label[v.s]) : nd(i))).join("") + `<div></div>`;
     const fireCells = fire.map((v, i) => (v ? cell(i, LEVELS.fire.color[v.s], "", "", LEVELS.fire.label[v.s]) : nd(i))).join("") +
       (LEVELS.fire.color[fc.fireTom] ? cell(n, LEVELS.fire.color[fc.fireTom], "", "fc", `Tomorrow ${LEVELS.fire.label[fc.fireTom]}`) : `<div></div>`);
-    const uvCells = uv.map((v, i) => (v ? cell(i, LEVELS.uv.color[v.r], "", "", LEVELS.uv.label[v.r]) : nd(i))).join("") + `<div></div>`;
+    const U = d.uvi;
+    const uvCell = (i, v, extra = "") => { const k = uviCat(v); return `<div class="c ${extra} ${isSel(i) ? "sel" : ""}" data-i="${i}" style="background:${k[2]};color:${k[3]}" title="UV ${v.toFixed(1)} ${k[1]}">${colW >= 13 ? Math.round(v) : ""}</div>`; };
+    const uvCells = U
+      ? days0.map((t, i) => (U[t] != null ? uvCell(i, U[t]) : nd(i))).join("") + (U[tomorrow0] != null ? uvCell(n, U[tomorrow0], "fc") : `<div></div>`)
+      : uv.map((v, i) => (v ? cell(i, LEVELS.uv.color[v.r], "", "", LEVELS.uv.label[v.r]) : nd(i))).join("") + `<div></div>`;
     const frostCol = (v) => (v <= c.frost_alarm ? "#d23131" : v <= c.frost_warn ? "#ec7a1c" : v <= 8 ? "#4f8fc9" : v <= 12 ? "#6aa6d6" : "#93bfe2");
     const lowCells = temp.map((v, i) => (v && v.min != null ? cell(i, frostCol(v.min), showNum ? Math.round(v.min) : "", "", `Low ${v.min.toFixed(1)}°`) : nd(i))).join("") +
       (!isNaN(fc.low) ? cell(n, frostCol(fc.low), showNum ? Math.round(fc.low) : "", "fc", `Forecast low ${fc.low}°`) : `<div></div>`);
     const moonCells = days0.map((t, i) => {
-      const mm = moonAt(t + DAY / 2), prev = moonAt(t - DAY / 2);
-      // show the four main phases on the day they happen, a dot otherwise
-      const main = [0, 2, 4, 6].find((k) => mm.idx === k && prev.idx !== k);
-      const txt = main !== undefined ? MOON[main][0] : colW >= 13 ? `<span style="opacity:.35">·</span>` : "";
-      return `<div class="c moon ${isSel(i) ? "sel" : ""}" data-i="${i}" title="${MOON[mm.idx][1]}">${txt}</div>`;
+      const lm = landmark(t), mm = moonAt(t + DAY / 2);
+      const k = lm ?? mm.idx;
+      // every day gets its phase; on a narrow strip only the landmarks fit
+      const txt = lm !== null || colW >= 13 ? this._moonGlyph(MOON[k][0]) : "";
+      return `<div class="c moon ${lm !== null ? `lm ${colW >= 13 ? "pill" : ""}` : ""} ${isSel(i) ? "sel" : ""}" data-i="${i}" title="${MOON[k][1]}">${txt}</div>`;
     }).join("") + `<div></div>`;
 
+    const species = this._species(days0, width, labW, N);
     const grid = `<div class="strip" style="grid-template-columns:${labW}px repeat(${N}, minmax(0,1fr))">
       <div></div>${hd}
       ${row("Lows °C", lowCells)}
-      ${row("Pollen", polCells)}
+      ${species ? "" : row("Pollen", polCells)}
       ${row("Fire", fireCells)}
-      ${row("UV", uvCells)}
+      ${U ? "" : row("UV", uvCells)}
       ${row("Moon", moonCells)}
     </div>`;
 
     const legend = `<div class="legend">
-      <span><i style="background:${LEVELS.pollen.color.low}"></i>Pollen low</span><span><i style="background:${LEVELS.pollen.color.moderate}"></i>moderate</span><span><i style="background:${LEVELS.pollen.color.high}"></i>high</span>
+      ${species ? "" : `<span><i style="background:${LEVELS.pollen.color.low}"></i>Pollen low</span><span><i style="background:${LEVELS.pollen.color.moderate}"></i>moderate</span><span><i style="background:${LEVELS.pollen.color.high}"></i>high</span>`}
       <span><i style="background:#d23131"></i>Frost ≤${c.frost_alarm}°</span><span><i style="background:#ec7a1c"></i>≤${c.frost_warn}°</span>
-      <span><i style="background:${LEVELS.uv.color[1]}"></i>UV burn risk</span>
+      ${d.uvi ? "" : `<span><i style="background:${LEVELS.uv.color[1]}"></i>UV burn risk</span>`}
+      <span><i style="background:rgba(242,179,61,.5)"></i>moon quarter / full / new</span>
       <span><i style="outline:1.5px dashed var(--secondary-text-color);outline-offset:-1.5px"></i>forecast</span></div>`;
 
     // --- lows chart + species ---
     const chart = this._chart(temp, days0, width, labW, N, fc);
-    const species = this._species(days0, labW, N);
+    const uvChart = U ? this._uvChart(days0, width, labW, N, tomorrow0) : "";
 
     // --- detail / summary ---
     let detail = "";
@@ -363,12 +422,13 @@ class OrchardConditionsCard extends HTMLElement {
         <div class="row"><span>Temp</span><span>${tm && tm.min != null ? `low ${tm.min.toFixed(1)}°, high ${tm.max.toFixed(1)}°${tm.partial ? " so far" : ""}` : "no data"}</span></div>
         <div class="row"><span>Pollen</span><span>${p ? LEVELS.pollen.label[p.s] : "no data"}${sp ? ` (${esc(sp)})` : ""}</span></div>
         <div class="row"><span>Fire</span><span>${f ? LEVELS.fire.label[f.s] : "no data"}</span></div>
-        <div class="row"><span>UV</span><span>${u ? LEVELS.uv.label[u.r] : "no data"}</span></div>
-        <div class="row"><span>Moon</span><span>${MOON[mm.idx][0]} ${MOON[mm.idx][1]}</span></div></div>`;
+        <div class="row"><span>UV</span><span>${d.uvi?.[t] != null ? `peak index ${d.uvi[t].toFixed(1)} (${uviCat(d.uvi[t])[1].toLowerCase()})` : u ? LEVELS.uv.label[u.r] : "no data"}</span></div>
+        <div class="row"><span>Moon</span><span>${this._moonGlyph(MOON[landmark(t) ?? mm.idx][0])} ${MOON[landmark(t) ?? mm.idx][1]}</span></div></div>`;
     } else if (sel === n) {
       detail = `<div class="detail"><b>Tomorrow (forecast)</b>
         <div class="row"><span>Low</span><span>${isNaN(fc.low) ? "no forecast" : `${fc.low}°`}</span></div>
-        <div class="row"><span>Fire</span><span>${LEVELS.fire.label[fc.fireTom] || "no forecast"}</span></div></div>`;
+        <div class="row"><span>Fire</span><span>${LEVELS.fire.label[fc.fireTom] || "no forecast"}</span></div>
+        <div class="row"><span>UV</span><span>${d.uvi?.[tomorrow0] != null ? `peak index ${d.uvi[tomorrow0].toFixed(1)} (${uviCat(d.uvi[tomorrow0])[1].toLowerCase()})` : "no forecast"}</span></div></div>`;
     }
 
     const cnt = (arr, pred) => arr.filter((v) => v && pred(v)).length;
@@ -380,49 +440,116 @@ class OrchardConditionsCard extends HTMLElement {
     if (coldest) bits.push(`Coldest night ${coldest.min.toFixed(1)}° on ${fmtDay(coldest.t, { weekday: "short", day: "numeric", month: "short" })}${frostN ? `, ${frostN} night${frostN > 1 ? "s" : ""} at or below ${c.frost_warn}°` : ", no frost risk"}`);
     if (have(pol)) bits.push(`pollen high on ${cnt(pol, (v) => v.s === "high")} of ${have(pol)} days`);
     if (have(fire)) { const top = fire.filter(Boolean).reduce((a, v) => (v.r > a.r ? v : a)); bits.push(`fire danger peaked at ${LEVELS.fire.label[top.s].toLowerCase()}`); }
-    if (have(uv)) bits.push(`UV burn risk on ${cnt(uv, (v) => v.r === 1)} days`);
+    const uvs = d.uvi ? days0.map((t) => d.uvi[t]).filter((v) => v != null) : [];
+    if (uvs.length) bits.push(`UV peaked at ${Math.max(...uvs).toFixed(0)}, ${uvs.filter((v) => v >= 8).length} days very high or worse`);
+    else if (have(uv)) bits.push(`UV burn risk on ${cnt(uv, (v) => v.r === 1)} days`);
     const sum = bits.length ? `<div class="sum">Last ${n} days: ${esc(bits.join(" · "))}. Tap a day for detail.</div>` : "";
 
-    return grid + legend + species + chart + detail + sum;
+    return grid + legend + uvChart + species + chart + detail + sum;
   }
 
-  // Each species' level per day, from the pollen sensor's attribute lists.
-  _species(days0, labW, N) {
+  // Each species' level per day, from the pollen sensor's attribute lists,
+  // drawn as step lines across the Coming / Low / Moderate / High lanes.
+  _species(days0, width, labW, N) {
     const d = this._data, n = days0.length;
-    const KEYS = [["high_allergens", 3], ["moderate_allergens", 2], ["low_allergens", 1], ["imminent_allergens", 0.5]];
+    const KEYS = [["high_allergens", 3], ["moderate_allergens", 2], ["low_allergens", 1], ["imminent_allergens", 0]];
     const rows = d.pollen.filter((e) => e.a && KEYS.some(([k]) => e.a[k]));
     if (!rows.length) return "";
-    const parse = (a) => { const m = {}; for (const [k, v] of KEYS) for (const s of String(a[k] || "").split(",")) { const x = s.trim(); if (x) m[x] = Math.max(m[x] || 0, v); } return m; };
+    const parse = (a) => { const m = {}; for (const [k, v] of KEYS) for (const s of String(a[k] || "").split(",")) { const x = s.trim(); if (x) m[x] = Math.max(m[x] ?? -1, v); } return m; };
     const per = days0.map((a) => {
       const b = addDays(a, 1); let prev = null;
       for (const e of rows) { if (e.t <= a) prev = e; else break; }
       const c = rows.filter((e) => e.t > a && e.t < b); if (prev) c.unshift(prev);
       if (!c.length) return null;
-      const m = {}; for (const e of c) for (const [k, v] of Object.entries(parse(e.a))) m[k] = Math.max(m[k] || 0, v);
+      const m = {}; for (const e of c) for (const [k, v] of Object.entries(parse(e.a))) m[k] = Math.max(m[k] ?? -1, v);
       return m;
     });
+    if (!per.some(Boolean)) return "";
     const all = new Map();
-    per.forEach((m) => m && Object.entries(m).forEach(([k, v]) => all.set(k, Math.max(all.get(k) || 0, v))));
+    per.forEach((m) => m && Object.entries(m).forEach(([k, v]) => all.set(k, Math.max(all.get(k) ?? -1, v))));
     const last = per.slice().reverse().find(Boolean) || {};
-    const names = [...all.keys()].sort((x, y) => (last[y] || 0) - (last[x] || 0) || all.get(y) - all.get(x) || x.localeCompare(y));
-    const notable = names.filter((k) => all.get(k) >= 2 || (last[k] || 0) === 0.5);
+    const names = [...all.keys()].sort((x, y) => (last[y] ?? -1) - (last[x] ?? -1) || all.get(y) - all.get(x) || x.localeCompare(y));
+    const notable = names.filter((k) => all.get(k) >= 2 || last[k] === 0);
     const shown = this._allSp ? names : notable;
-    const hidden = names.length - shown.length;
-    const col = { 1: LEVELS.pollen.color.low, 2: LEVELS.pollen.color.moderate, 3: LEVELS.pollen.color.high };
+    const hidden = names.length - notable.length;
+    const PAL = ["#e5603b", "#2f7fd0", "#3e9b4f", "#9b59d0", "#c99400", "#17a2b8", "#c2185b", "#795548", "#5c6bc0", "#8d9e1f", "#ef6c00", "#00897b"];
     const tidy = (s) => s.replace(/ season/i, "-season").replace(/^(\w)/, (x) => x.toUpperCase());
-    const lw = labW;
+    const hasComing = shown.some((nm) => per.some((m) => m && m[nm] === 0));
+    const nL = hasComing ? 4 : 3;
+    const W = width - 28, laneH = this._allSp ? 46 : 34, H = laneH * nL + 6;
+    const colW = (W - labW) / N;
+    const x = (i) => labW + colW * (i + 0.5);
+    const LANES = [[3, "High", LEVELS.pollen.color.high], [2, "Moderate", LEVELS.pollen.color.moderate], [1, "Low", LEVELS.pollen.color.low], [0, "Coming", "#9aa0a6"]];
+    const laneTop = (v) => 3 + (3 - v) * laneH;
     let g = "";
-    for (const k of shown) {
-      g += `<div class="lab sp" title="${esc(k)}">${esc(tidy(k))}</div>` + per.map((m, i) => {
-        if (!m) return `<div class="c nd" data-i="${i}" style="height:14px"></div>`;
-        const v = m[k] || 0;
-        if (v === 0.5) return `<div class="c imm" data-i="${i}" style="height:14px" title="${esc(k)}: imminent"></div>`;
-        return `<div class="c" data-i="${i}" style="height:14px;${v ? `background:${col[v]}` : ""}" title="${esc(k)}: ${["none", "low", "moderate", "high"][v]}"></div>`;
-      }).join("") + `<div></div>`;
+    for (const [v, nm, col] of LANES) {
+      if (v === 0 && !hasComing) continue;
+      g += `<rect x="${labW}" y="${laneTop(v)}" width="${W - labW}" height="${laneH - 2}" rx="4" fill="${col}" opacity="${v === 0 ? 0.08 : 0.14}"/>`;
+      g += `<text x="${labW - 6}" y="${laneTop(v) + laneH / 2 + 3}" text-anchor="end" style="fill:${v === 2 ? "#b88400" : col}">${nm}</text>`;
     }
-    const more = names.length > notable.length ? `<button class="more" data-sp>${this._allSp ? "Show only moderate and high" : `Show ${hidden} more at low only`}</button>` : "";
-    return `<div class="sec"><span>Pollen by species</span><span>dashed = on its way</span></div>
-      <div class="strip" style="grid-template-columns:${lw}px repeat(${N}, minmax(0,1fr)); gap:2px">${g}</div>${more}`;
+    // spread the species within a lane so lines on the same level don't overlap
+    const k = shown.length, step = Math.min(5, (laneH - 10) / Math.max(1, k - 1));
+    const yOf = (v, j) => laneTop(v) + laneH / 2 - 1 + (j - (k - 1) / 2) * step;
+    const legend = [];
+    shown.forEach((nm, j) => {
+      const col = PAL[j % PAL.length];
+      let path = "", prev = null;
+      per.forEach((m, i) => {
+        const v = m ? m[nm] : undefined;
+        if (v === undefined) { prev = null; return; }
+        const X0 = x(i) - colW / 2, X1 = x(i) + colW / 2, Y = yOf(v, j);
+        path += prev === null || prev.i !== i - 1 ? `M${X0.toFixed(1)},${Y.toFixed(1)}` : `L${X0.toFixed(1)},${Y.toFixed(1)}`;
+        path += `L${X1.toFixed(1)},${Y.toFixed(1)}`;
+        prev = { i };
+      });
+      g += `<path d="${path}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><title>${esc(nm)}</title></path>`;
+      legend.push(`<span><i style="background:${col}"></i>${esc(tidy(nm))}</span>`);
+    });
+    for (let i = 0; i < n; i++) if (!per[i]) g += `<rect x="${x(i) - colW / 2}" y="3" width="${colW}" height="${laneH * nL - 2}" fill="url(#occnd)"/>`;
+    g += `<rect x="${labW}" y="0" width="${W - labW}" height="${H}" fill="transparent" data-pol="1"/>`;
+    if (this._sel !== null) g = `<rect x="${x(this._sel) - colW / 2}" y="0" width="${colW}" height="${H}" fill="var(--primary-text-color)" opacity=".07"/>` + g;
+    const more = names.length > notable.length ? `<button class="more" data-sp>${this._allSp ? "Show only moderate and high" : `Show ${hidden} more species (low only)`}</button>` : "";
+    return `<div class="sec"><span>Pollen by species</span><span>overall today ${esc(LEVELS.pollen.label[this._hass.states[this._c.pollen]?.state] || "–").toLowerCase()}</span></div>
+      <svg viewBox="0 0 ${W} ${H}" height="${H}" preserveAspectRatio="none" data-w="${W}" data-lab="${labW}" data-n="${N}">
+      <defs><pattern id="occnd" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1" height="4" fill="var(--occ-grid)"/></pattern></defs>${g}</svg>
+      <div class="legend">${legend.join("")}</div>${more}`;
+  }
+
+  // Daily peak UV index as a line over the WHO bands, forecast dashed.
+  _uvChart(days0, width, labW, N, tomorrow0) {
+    const U = this._data.uvi, n = days0.length;
+    const pts = days0.map((t, i) => (U[t] != null ? { i, v: U[t] } : null)).filter(Boolean);
+    if (U[tomorrow0] != null) pts.push({ i: n, v: U[tomorrow0], fc: true });
+    if (!pts.length) return "";
+    const W = width - 28, H = 130, top = 12, bot = 4;
+    const hi = Math.max(14, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
+    const colW = (W - labW) / N;
+    const x = (i) => labW + colW * (i + 0.5);
+    const y = (v) => top + (H - top - bot) * (1 - v / hi);
+    let g = "", lo = 0;
+    for (const [lim, nm, col] of UVI) {
+      const up = Math.min(lim, hi);
+      g += `<rect x="${labW}" y="${y(up)}" width="${W - labW}" height="${y(lo) - y(up)}" fill="${col}" opacity=".13"/>`;
+      g += `<text x="${labW - 6}" y="${(y(up) + y(lo)) / 2 + 3}" text-anchor="end" style="fill:${nm === "Moderate" ? "#b88400" : col}">${nm}</text>`;
+      lo = lim; if (lim >= hi) break;
+    }
+    const obs = pts.filter((p) => !p.fc);
+    // break the line across missing days rather than bridging them
+    let path = "", prevI = null;
+    for (const p of obs) { path += `${prevI !== null && p.i === prevI + 1 ? "L" : "M"}${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`; prevI = p.i; }
+    g += `<path d="${path}" fill="none" stroke="var(--primary-text-color)" stroke-width="1.6" stroke-linejoin="round" opacity=".75"/>`;
+    const f = pts.find((p) => p.fc), last = obs[obs.length - 1];
+    if (f && last && last.i === n - 1) g += `<line x1="${x(last.i)}" y1="${y(last.v)}" x2="${x(f.i)}" y2="${y(f.v)}" stroke="var(--primary-text-color)" stroke-width="1.6" stroke-dasharray="3 3" opacity=".6"/>`;
+    const maxP = obs.reduce((a, p) => (!a || p.v > a.v ? p : a), null);
+    const r = Math.max(2, Math.min(4.5, colW * 0.28));
+    for (const p of pts) {
+      const k = uviCat(p.v);
+      g += `<circle cx="${x(p.i)}" cy="${y(p.v)}" r="${r}" fill="${p.fc ? "var(--card-background-color, #fff)" : k[2]}" stroke="${k[2]}" stroke-width="${p.fc ? 2 : 1}" data-i="${p.i}" style="cursor:pointer"><title>UV ${p.v.toFixed(1)} ${k[1]}</title></circle>`;
+      if (colW >= 18 || p === maxP || p.fc || p === last) g += `<text x="${x(p.i)}" y="${y(p.v) - r - 3}" text-anchor="middle" style="fill:var(--primary-text-color)">${Math.round(p.v)}</text>`;
+    }
+    if (this._sel !== null) g = `<rect x="${x(this._sel) - colW / 2}" y="0" width="${colW}" height="${H}" fill="var(--primary-text-color)" opacity=".07"/>` + g;
+    return `<div class="sec"><span>Peak UV index</span><span>${maxP ? `highest ${maxP.v.toFixed(1)}` : ""}</span></div>
+      <svg viewBox="0 0 ${W} ${H}" height="${H}" preserveAspectRatio="none">${g}</svg>`;
   }
 
   _chart(temp, days0, width, labW, N, fc) {
@@ -473,6 +600,8 @@ class OrchardConditionsCard extends HTMLElement {
       const base = 4 + i * 0.17 + (rnd() - 0.5) * 6;
       out.temp.push({ t, min: +(base).toFixed(1), max: +(base + 8 + rnd() * 6).toFixed(1) });
     }
+    out.uvi = {};
+    for (let i = 0; i <= n; i++) out.uvi[addDays(start, i)] = +(7 + i * 0.07 + (rnd() - 0.6) * 5).toFixed(1);
     out.temp[3].min = -0.6; out.temp[8].min = 1.8; out.temp[15].min = 2.6;
     return out;
   }
