@@ -1,4 +1,4 @@
-/* animal-stars-card  (v1.0, December 2026)
+/* animal-stars-card  (v1.1, December 2026)
  *
  * A points and rewards page for a child, made for a wall touchscreen and phones.
  * Jobs earn stars. Stars are swapped for rewards. Every star ever earned also
@@ -51,7 +51,7 @@
  */
 (() => {
 "use strict";
-const VERSION = "1.0";
+const VERSION = "1.1";
 
 // ---------- the drawings ----------
 // Every animal stands on y=172 of a 200 x 180 box and faces right. Colours come from
@@ -1220,6 +1220,12 @@ class Page extends HTMLElement {
         if (f) f.call(this, rest.join(":"), b, e);
       });
       this.root.addEventListener("pointerdown", () => { this.touched = Date.now(); sound.ctx(); }, { passive: true });
+      // Enter, or Done on a screen keyboard, means "finished typing": on to the button the box belongs to.
+      // The short wait is for the wall panel's own keyboard, which holds on to a box it has just typed in.
+      this.root.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.isComposing || e.target.tagName !== "INPUT") return;
+        e.preventDefault(); const go = e.target.closest(".tray,.gu").querySelector(".btn.go"); setTimeout(() => go.focus(), 420);
+      });
     }
   }
   $(q) { return this.root.querySelector(q); }
@@ -1873,6 +1879,7 @@ class Tile extends HTMLElement {
       .t{flex:1;min-width:0;background:#fffdf5;border-radius:16px;padding:8px 14px}.t b{display:block;font-size:18px;font-weight:600;line-height:1.2}.t span{font-size:15px;color:#4f685c}
       .s{display:flex;align-items:center;gap:4px;font-size:26px;font-weight:700;background:#fffdf5;border-radius:99px;padding:5px 13px 5px 8px}.s svg{width:30px;height:30px}
       .b{position:absolute;right:8px;top:6px;min-width:22px;height:22px;border-radius:11px;background:#e5484d;color:#fff;font-size:14px;font-weight:700;display:grid;place-items:center;padding:0 5px;box-sizing:border-box}
+      @container (min-width:640px){.t{flex:0 1 auto;padding:8px 24px 8px 18px}.s{margin-left:auto}}
       @container (max-width:370px){ha-card{gap:8px;padding:10px}.a{width:60px}.e{width:42px;margin:0 9px}.t{padding:7px 10px;border-radius:14px}.t b{font-size:16px}.t span{display:block;font-size:14px;line-height:1.2}.s{font-size:20px;gap:2px;padding:4px 9px 4px 5px}.s svg{width:22px;height:22px}}</style>
       <ha-card role="button" tabindex="0" aria-label="${name}'s stars: ${st.stars}. ${line}"><div class="a">${lead ? pic(lead.id, lead.look, { hat: st.hat }) : `<div class="e">${eggPic(e.next, 0)}</div>`}</div><div class="t"><b>${name}'s stars</b><span>${line}</span></div><div class="s">${STAR}${st.stars}</div>${n ? `<div class="b">${n}</div>` : ""}</ha-card>`;
     if (html !== this.was) { this.was = html; this.shadowRoot.innerHTML = html; }
