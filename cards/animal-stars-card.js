@@ -1,4 +1,4 @@
-/* animal-stars-card  (v1.5, December 2026)
+/* animal-stars-card  (v1.5.1, December 2026)
  *
  * A points and rewards page for a child, made for a wall touchscreen and phones.
  * Jobs earn stars. Stars are swapped for rewards. Every star ever earned also
@@ -72,7 +72,7 @@
  */
 (() => {
 "use strict";
-const VERSION = "1.5";
+const VERSION = "1.5.1";
 
 // ---------- the drawings ----------
 // Every animal stands on y=172 of a 200 x 180 box and faces right. Colours come from
@@ -2088,6 +2088,11 @@ button.next{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow
   .zoo:has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(4,1fr)}.zoo:has(>.atile:not([hidden])) .shelf div button:nth-child(n+5){display:none}
   .zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(8,1fr)}.zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])) .shelf div button:nth-child(-n+8){display:grid}
   .zoo .atile:not([hidden]){display:flex}
+}
+/* All four side by side need a wide page. With Home Assistant's own menu open there isn't the room, and My animals has its button at the top as well. */
+@container (min-width:1560px) and (max-width:1819px){
+  .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])):has(>.bout:not([hidden])){grid-template-columns:minmax(0,1fr) 230px 190px}
+  .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])):has(>.bout:not([hidden]))>.shelf{display:none}
 }
 @container (min-width:940px){
   .atile{height:auto;min-height:106px;flex-direction:column;align-items:stretch;gap:0;padding:11px 14px 12px}
