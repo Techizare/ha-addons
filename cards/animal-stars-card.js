@@ -1,9 +1,16 @@
-/* animal-stars-card  (v1.1.1, December 2026)
+/* animal-stars-card  (v1.5, December 2026)
  *
  * A points and rewards page for a child, made for a wall touchscreen and phones.
  * Jobs earn stars. Stars are swapped for rewards. Every star ever earned also
  * warms an egg, and each egg hatches an animal to collect, with its own rarity,
  * strengths and weaknesses. Spending stars never costs the child an animal.
+ * The animals live in a sanctuary, where the child feeds, washes and brushes the teeth
+ * of up to three a day. That earns hearts, and hearts turn into trees, ponds and nests.
+ * They can also have friendly battles, against a visitor or with someone else on the
+ * same screen: a few a day, and one more for every job done. Hearts and battles never
+ * touch the stars, and no animal is ever sad, ill or lost.
+ * There can also be an album, filled one card at a time from packets that stars bring.
+ * What the cards are is not in this file: it comes from a list on the house's own server.
  *
  *   type: custom:animal-stars-card      the whole page (best as a panel view)
  *   child: Sam                          the only setting that is needed
@@ -16,20 +23,29 @@
  * below), home (adds a home button that goes there), egg_first (stars for the
  * first egg, 5), egg_every (stars for each egg after that, 20), voice (one of Home
  * Assistant's speech engines, such as tts.piper, to read the lines aloud; without
- * it the screen's own voice is used, if it has one), theme (the entity
+ * it the screen's own voice is used, if it has one that works without the internet), theme (the entity
  * whose state names a season, for party hats), prints (a map of animal id to the
- * address of its 3D print file, listed for grown-ups), and any of the entities by
- * name.
+ * address of its 3D print file, listed for grown-ups), battles (false leaves them
+ * out), battles_free (how many a day, 1), battles_per_job (how many more for each job
+ * done, 1), battle_level (1 to 3 keeps it there; left out, it grows with the wins),
+ * sanctuary (false leaves it out), gift_every (hearts for each new thing in it, 6; the
+ * script has the same number), album ({list: where its cards are listed, such as
+ * /local/sam-album.json, first: stars for the first packet, 15, every: stars for each
+ * one after that, 20}; the list is described in the part about the album), and any of
+ * the entities by name.
  *
  * What it reads, for prefix "sam":
  *   todo.sam_jobs        one item per job
  *   todo.sam_rewards     one item per reward
  *   todo.sam_star_log    what happened, newest last; still-open items are not ticked
  *   todo.sam_animals     one item per hatched animal, named by the child
+ *   todo.sam_album       one item per card found, only needed with an album
  *   input_number.sam_stars          stars to spend
  *   input_number.sam_stars_earned   stars ever earned (drives the eggs)
  *   input_text.sam_goal, input_text.sam_buddy   uid of the reward being saved for,
  *                                    and of the animal that stands at the front
+ *   input_text.sam_sanctuary         what grows in the sanctuary and in which of the 20
+ *                                    places, "apple:3,pond:7" (the setting is called garden)
  *   script.sam_stars     the only thing that moves stars. It also decides who is a
  *                        grown-up, by login or by PIN, so this card holds no list.
  *
@@ -39,7 +55,10 @@
  *   reward   icon, stars, check, once
  *   log      kind (job | gift | reward), ref, icon, stars, at, by, ok, key, state:
  *            job wait > done, gift wrapped > done, reward ask > ticket > used
- *   animal   species, look (0 to 2), n (which egg), hatched
+ *   animal   species, look (0 to 2), n (which egg), hatched, beat (how many of each kind
+ *            it has beaten, "leaf 2, sky 1"), played (its last day of battles and how many),
+ *            care (its last day of being looked after and how, "2026-12-26 feed wash"), hearts
+ *   album    no (which card), n (which packet), found
  *
  * "Done today" is never stored. A job is done if the log has it with today's date,
  * so nothing has to run at midnight and a power cut can't leave yesterday's ticks up.
@@ -53,7 +72,7 @@
  */
 (() => {
 "use strict";
-const VERSION = "1.1.1";
+const VERSION = "1.5";
 
 // ---------- the drawings ----------
 // Every animal stands on y=172 of a 200 x 180 box and faces right. Colours come from
@@ -241,6 +260,10 @@ const palm = (x, y, s, flip = 1) => `<g transform="translate(${x} ${y}) scale(${
 const fern = (x, y, s, c = "leaf") => `<g transform="translate(${x} ${y}) scale(${s})" fill="var(--${c})"><path d="M0 0C-8-34-30-56-62-60c18 14 34 34 44 60z"/><path d="M0 0C-4-44-2-74-16-104-26-70-22-32-12 0z"/><path d="M0 0c2-42 14-70 42-92 0 34-10 66-30 92z"/><path d="M0 0c14-28 36-44 66-44C48-34 32-18 22 0z"/></g>`;
 const rock = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-40 0c-4-22 10-40 32-42 26-2 44 14 46 42z" fill="var(--rock)"/><path d="M-30-14c4-14 14-20 26-21" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".3"/></g>`;
 
+const VOLCANO = `<path d="M800 330C880 290 918 210 948 134q8-12 22-6 14-8 26 4 12-8 26 0 12 0 16 8c26 72 66 146 162 190z" fill="var(--vol)"/>
+  <path d="M1038 140c26 72 66 146 162 190h-110c-34-52-46-120-68-196z" fill="var(--vol2)"/>
+  <path d="M940 152q4-22 12-26 8-6 18 0 12-8 26 4 12-8 26 0 10 0 14 6 6 14 8 24c-8 12-16 0-22 10-6 26-16 20-18 2-8-14-14 4-20 18-6 22-18 16-18-4 0-14-10-16-14-6-6 8-14-10-12-28z" fill="#ff7a3c"/><path d="M952 128q8-6 18 0 12-8 26 4 12-8 26 0 8 0 12 4-20 10-44 8-26 0-38-16z" fill="#ffd04a"/>`;
+
 const SCENE = () => `<svg class="scene" viewBox="0 0 1600 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
   <defs><linearGradient id="ds-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--sky1)"/><stop offset="1" stop-color="var(--sky2)"/></linearGradient>
   <linearGradient id="ds-gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--gr1)"/><stop offset="1" stop-color="var(--gr2)"/></linearGradient></defs>
@@ -249,9 +272,7 @@ const SCENE = () => `<svg class="scene" viewBox="0 0 1600 420" preserveAspectRat
   <g class="night"><path d="M664 48a48 48 0 1 0 28 72 40 40 0 0 1-28-72z" fill="#fff3c4"/><g fill="#fff"><circle cx="90" cy="60" r="3"/><circle cx="240" cy="120" r="2"/><circle cx="330" cy="46" r="3"/><circle cx="480" cy="90" r="2.4"/><circle cx="560" cy="170" r="2"/><circle cx="760" cy="60" r="3"/><circle cx="860" cy="130" r="2"/><circle cx="1120" cy="56" r="2.6"/><circle cx="1220" cy="140" r="2"/><circle cx="1340" cy="70" r="3"/><circle cx="1480" cy="120" r="2.4"/></g></g>
   ${cloud(300, 96, 1.1)}${cloud(820, 70, .8, .8)}${cloud(1330, 100, 1.2)}${cloud(480, 160, .6, .6)}
   <path d="M0 300C120 230 260 250 380 280 520 210 640 250 760 290 900 240 1040 270 1160 280 1300 220 1460 250 1600 290V420H0z" fill="var(--far)"/>
-  <g class="volcano" data-a="erupt"><path d="M800 330C880 290 918 210 948 134q8-12 22-6 14-8 26 4 12-8 26 0 12 0 16 8c26 72 66 146 162 190z" fill="var(--vol)"/>
-  <path d="M1038 140c26 72 66 146 162 190h-110c-34-52-46-120-68-196z" fill="var(--vol2)"/>
-  <path d="M940 152q4-22 12-26 8-6 18 0 12-8 26 4 12-8 26 0 10 0 14 6 6 14 8 24c-8 12-16 0-22 10-6 26-16 20-18 2-8-14-14 4-20 18-6 22-18 16-18-4 0-14-10-16-14-6-6 8-14-10-12-28z" fill="#ff7a3c"/><path d="M952 128q8-6 18 0 12-8 26 4 12-8 26 0 8 0 12 4-20 10-44 8-26 0-38-16z" fill="#ffd04a"/></g>
+  <g class="volcano" data-a="erupt">${VOLCANO}</g>
   <path d="M0 330C160 280 320 300 520 322 760 280 980 330 1180 316 1340 296 1480 310 1600 330V420H0z" fill="var(--mid)"/>
   ${palm(130, 372, 1.25)}${palm(1490, 368, 1.35, -1)}${palm(1360, 352, .8, 1)}${palm(290, 350, .72, -1)}
   <path d="M0 356C240 330 460 344 760 348 1060 340 1320 336 1600 356V420H0z" fill="url(#ds-gr)"/>
@@ -394,7 +415,7 @@ Object.assign(ART, {
     ${spots([[30, 74, 4], [42, 100, 4], [62, 118, 4], [86, 114, 4], [98, 92, 3.5], [112, 70, 3.5], [148, 66, 3]])}
     <path d="M134 92c4 10 0 22-10 28-6-10-4-22 10-28z" fill="var(--b)"/>
     ${eye(172, 74, 9)}${cheek(156, 90, 7)}<path d="M168 94q13 5 28-5" fill="none" stroke="#22303a" stroke-width="3" stroke-linecap="round"/><circle cx="195" cy="76" r="1.9" fill="var(--b)"/>
-    <path d="M0 150q12-10 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0v26H0z" fill="#5ec8ea" opacity=".9"/><path d="M0 150q12-10 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0" fill="none" stroke="#fff" stroke-width="3" opacity=".75"/>
+    <path d="M0 150q12-10 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0c2 18-14 26-44 26H44C14 176-2 168 0 150z" fill="#5ec8ea" opacity=".9"/><path d="M0 150q12-10 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0" fill="none" stroke="#fff" stroke-width="3" opacity=".75"/>
     <g fill="none" stroke="#5ec8ea" stroke-width="3"><circle cx="126" cy="136" r="5"/><circle cx="142" cy="126" r="3.5"/><circle cx="8" cy="116" r="4"/></g>`,
 
   moa: () => `
@@ -418,6 +439,173 @@ Object.assign(ART, {
     <path d="M136 40c8 0 11 4 10 10-8 2-14-1-16-6z" fill="#cf9417"/><path d="M134 22c18-1 28 11 24 32-5-7-12-9-22-9-7-7-7-17-2-23z" fill="var(--d)"/>
     ${eye(120, 32, 9)}<path d="M108 19l22 6" stroke="var(--b)" stroke-width="4" stroke-linecap="round"/>${cheek(108, 50, 7)}`,
 });
+
+// Where battles happen: one place for each kind. The far view is a 1600 x 360 strip that
+// stands on the horizon; the sky above it and the ground below it are plain colour, so a
+// tall phone and a wide wall panel both get a proper place to stand.
+const tree = (x, y, s, c = "leaf") => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-8 0l4-60h10l4 60z" fill="var(--trunk)"/><g fill="var(--${c})"><circle cx="0" cy="-92" r="42"/><circle cx="-30" cy="-68" r="30"/><circle cx="32" cy="-66" r="32"/></g><path d="M-22-108q14-20 36-14" stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none" opacity=".22"/></g>`;
+const peak = (x, w, h, a, b) => `<path d="M${x - w} 362L${x} ${360 - h}l${w} ${h + 2}z" fill="${a}"/><path d="M${x} ${360 - h}l${w} ${h + 2}h-${w * .8}l${w * .16}-${h * .5}z" fill="${b}"/><path d="M${x} ${360 - h}l${w * .26} ${h * .26}-${w * .13} ${h * .05}-${w * .12}-${h * .07}-${w * .14} ${h * .08}-${w * .13}-${h * .06}z" fill="#fff"/>`;
+const wave = (x, y) => `M${x} ${y}q16-11 32 0t32 0t32 0`;
+const SUN = `<g class="sun"><circle cx="640" cy="86" r="62" fill="#fff" opacity=".35"/><circle cx="640" cy="86" r="41" fill="#ffd65a"/></g>`;
+const MOON = `<g class="moon"><path d="M664 42a48 48 0 1 0 28 72 40 40 0 0 1-28-72z" fill="#fff3c4"/><g fill="#fff"><circle cx="500" cy="60" r="3"/><circle cx="560" cy="130" r="2.4"/><circle cx="790" cy="50" r="3"/><circle cx="880" cy="120" r="2.4"/><circle cx="1010" cy="40" r="3"/><circle cx="1180" cy="96" r="2.4"/><circle cx="1390" cy="50" r="3"/><circle cx="1510" cy="130" r="2.4"/><circle cx="330" cy="40" r="2.4"/><circle cx="210" cy="120" r="3"/><circle cx="80" cy="50" r="2.4"/></g></g>`;
+const PLACES = {
+  water: { sky: ["#7fd3f2", "#e2f7ff"], land: ["#f8e4b2", "#e3bd74"], bit: "#d9b168",
+    far: () => `${SUN}${cloud(330, 90, 1.2)}${cloud(930, 70, 1)}${cloud(1330, 110, 1.3)}
+      <path d="M0 216h1600v150H0z" fill="#3fa9e0"/><path d="M0 216h1600v16H0z" fill="#8bd3f3"/><path d="M880 222q34-34 104-34t112 34z" fill="#f4dca0"/>${palm(980, 196, .62)}${palm(1016, 200, .44, -1)}
+      <path d="${wave(120, 262)}${wave(420, 298)}${wave(610, 258)}${wave(760, 318)}${wave(1010, 280)}${wave(1290, 258)}${wave(1430, 312)}" stroke="#c7ecfb" stroke-width="6" stroke-linecap="round" fill="none"/>
+      ${palm(556, 372, 1.15)}${palm(150, 376, 1.7)}${palm(1440, 376, 1.75, -1)}${palm(1270, 368, 1.05, -1)}` },
+  fire: { sky: ["#ff9c6b", "#ffe2ae"], land: ["#a5694f", "#6d4133"], bit: "#ffb05c",
+    far: () => `<g style="--cloud:#ffd9bd">${cloud(360, 96, 1.3)}${cloud(1210, 80, 1.2)}${cloud(1500, 150, .9)}</g><path d="M0 306C160 236 320 262 470 290 620 226 1010 230 1150 292 1290 240 1460 250 1600 300v66H0z" fill="#cf7f5b"/>
+      <g transform="translate(-560 -34) scale(1.32 1.2)">${VOLCANO}</g><g transform="translate(-330 176) scale(.56)">${VOLCANO}</g><g transform="translate(820 160) scale(.6)">${VOLCANO}</g>
+      <path d="M0 344C260 306 520 332 800 334s560-26 800 8v24H0z" fill="#b87353"/><g style="--rock:#7d5548">${rock(520, 366, 1.1)}${rock(1090, 366, .8)}${rock(210, 366, 1.5)}${rock(1420, 368, 1.7)}</g>` },
+  leaf: { sky: ["#a5e2ee", "#eefad9"], land: ["#69c668", "#3a934c"], bit: "#2f8445",
+    far: () => `${SUN}${cloud(420, 84, 1.1)}${cloud(1080, 66, 1.2)}<path d="M0 270C200 170 380 200 560 236 740 150 960 180 1120 232 1300 170 1480 190 1600 246v120H0z" fill="#a9dca0"/><path d="M0 312C220 250 420 276 640 296 860 246 1080 276 1260 292 1400 262 1520 276 1600 300v66H0z" fill="#7ccb76"/>
+      ${tree(610, 344, 1.05, "leaf2")}${tree(960, 346, 1.2)}${tree(1040, 352, .8, "leaf2")}${tree(480, 356, 1.5)}${tree(340, 352, 1.1, "leaf2")}${tree(180, 364, 1.9)}${tree(1190, 358, 1.6)}${tree(1330, 356, 1.2, "leaf2")}${tree(1480, 366, 2)}
+      ${fern(700, 366, .7)}${fern(880, 366, .6, "leaf2")}${fern(560, 368, .8, "leaf2")}${fern(1090, 368, .9)}${fern(60, 370, 1.2)}${fern(1590, 370, 1.2, "leaf2")}` },
+  stone: { sky: ["#a9cdea", "#f7eedd"], land: ["#c9b596", "#92795c"], bit: "#7d6750",
+    far: () => `${cloud(300, 80, 1.1)}${cloud(1010, 60, .9)}${cloud(1400, 100, 1.3)}${peak(620, 300, 236, "#a4b0c2", "#8693a8")}${peak(1010, 330, 270, "#9aa7bb", "#7d8aa0")}${peak(250, 300, 210, "#b3bdcc", "#95a1b4")}${peak(1390, 320, 230, "#adb8c9", "#8e9bb0")}${peak(810, 230, 168, "#b8a48c", "#9b876e").replace(/<path[^>]*fill="#fff"\/>$/, "")}
+      <path d="M0 344C240 300 460 326 700 322s560 0 900 20v24H0z" fill="#b39d7f"/><g style="--rock:#8f7c67">${rock(540, 366, 1.2)}${rock(1080, 366, 1)}${rock(150, 368, 1.9)}${rock(1450, 370, 2)}${rock(1290, 366, 1)}</g>` },
+  sky: { sky: ["#6fb0f3", "#e6f1ff"], land: ["#ffffff", "#c3cff5"], bit: "#b3c1ef",
+    far: () => `<g fill="none" stroke-width="17" opacity=".8"><path d="M430 372a376 330 0 0 1 752 0" stroke="#ff8f8f"/><path d="M447 372a359 313 0 0 1 718 0" stroke="#ffc56b"/><path d="M464 372a342 296 0 0 1 684 0" stroke="#fff08a"/><path d="M481 372a325 279 0 0 1 650 0" stroke="#9be29a"/><path d="M498 372a308 262 0 0 1 616 0" stroke="#8fc4ff"/></g>
+      ${cloud(240, 120, 1.7)}${cloud(760, 200, .9, .8)}${cloud(1340, 100, 1.5)}${cloud(980, 90, .7, .8)}<g fill="#fff"><ellipse cx="470" cy="350" rx="170" ry="46"/><ellipse cx="400" cy="318" rx="80" ry="54"/><ellipse cx="520" cy="312" rx="66" ry="44"/><ellipse cx="1130" cy="350" rx="190" ry="46"/><ellipse cx="1190" cy="306" rx="86" ry="62"/><ellipse cx="1080" cy="322" rx="70" ry="44"/><ellipse cx="60" cy="350" rx="190" ry="60"/><ellipse cx="1560" cy="350" rx="190" ry="62"/><ellipse cx="800" cy="364" rx="240" ry="26"/></g>` },
+};
+const TURF = `<svg class="turf" viewBox="0 0 1600 700" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><g fill="var(--bit)" opacity=".5"><ellipse cx="620" cy="90" rx="34" ry="8"/><ellipse cx="930" cy="150" rx="46" ry="10"/><ellipse cx="760" cy="260" rx="58" ry="12"/><ellipse cx="1010" cy="330" rx="40" ry="9"/><ellipse cx="560" cy="360" rx="50" ry="11"/><ellipse cx="330" cy="130" rx="54" ry="11"/><ellipse cx="160" cy="280" rx="70" ry="14"/><ellipse cx="1240" cy="110" rx="50" ry="10"/><ellipse cx="1430" cy="250" rx="72" ry="14"/><ellipse cx="850" cy="470" rx="80" ry="15"/><ellipse cx="1180" cy="440" rx="66" ry="13"/><ellipse cx="380" cy="470" rx="76" ry="15"/></g></svg>`;
+const place = (k) => { const p = PLACES[k]; return `<div class="place" style="--s1:${p.sky[0]};--s2:${p.sky[1]};--g1:${p.land[0]};--g2:${p.land[1]};--bit:${p.bit}"><svg class="far" viewBox="0 0 1600 360" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${p.far()}</svg><div class="land"><svg class="rim" viewBox="0 0 1200 26" preserveAspectRatio="none" aria-hidden="true"><path fill="currentColor" d="M0 26V14C200 2 380 0 600 6s420 10 600-2v22z"/></svg>${TURF}</div><div class="dusk"></div><svg class="far up" viewBox="0 0 1600 360" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${MOON}</svg></div>`; };
+
+// ---------- the sanctuary: drawings ----------
+// The land is one picture, 1920 x 1080. Everything that stands on it is a separate piece, so that
+// it can be tapped and can stand in front of or behind the animals.
+const LAND = () => `<svg class="ground" viewBox="0 0 1920 1080" aria-hidden="true">
+  <defs><linearGradient id="hv-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--gr1)"/><stop offset="1" style="stop-color:var(--gr2)"/></linearGradient>
+  <linearGradient id="hv-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd6f2"/><stop offset="1" stop-color="#3fa9e0"/></linearGradient></defs>
+  <g class="day"><circle cx="1130" cy="150" r="104" fill="#fff" opacity=".28"/><circle cx="1130" cy="150" r="66" fill="#ffd65a"/></g>
+  <g class="night"><path d="M1168 78a76 76 0 1 0 44 114 64 64 0 0 1-44-114z" fill="#fff3c4"/><g fill="#fff">${[[420, 90, 4], [560, 190, 3], [700, 60, 4], [880, 130, 3], [980, 240, 3], [1330, 70, 4], [1450, 190, 3], [1590, 90, 4], [1800, 60, 3], [300, 210, 3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("")}</g></g>
+  ${cloud(560, 130, 1.9)}${cloud(860, 226, 1.2, .8)}${cloud(1450, 120, 1.7)}${cloud(1720, 226, 1.3, .8)}
+  <path d="M0 372C180 268 400 262 620 338 820 250 1080 250 1290 326 1500 250 1720 262 1920 326V560H0z" fill="var(--far)"/>
+  <g transform="translate(-60 142) scale(.84)">${VOLCANO}</g>
+  <path d="M0 424C240 344 500 356 790 408 1050 346 1420 344 1920 398V600H0z" fill="var(--mid)"/>
+  <g opacity=".9">${[[338, 398, .72], [404, 404, .5], [1330, 384, .6], [1392, 388, .82], [1466, 390, .56]].map(([x, y, s], i) => tree(x, y, s, i % 2 ? "leaf" : "leaf2")).join("")}</g>
+  <path d="M0 462C300 414 640 430 960 446s660-26 960 4V1080H0z" fill="url(#hv-g)"/>
+  <g fill="#fff" opacity=".1"><ellipse cx="420" cy="560" rx="260" ry="36"/><ellipse cx="1500" cy="560" rx="300" ry="38"/><ellipse cx="330" cy="860" rx="300" ry="54"/><ellipse cx="1720" cy="1000" rx="240" ry="50"/></g>
+  <g class="dim">
+  <path d="M742 1080C800 970 600 906 676 806 742 720 968 706 944 616 926 550 858 532 872 440h40c-4 80 92 98 108 172 24 106-196 126-240 208-38 74 142 138 152 260z" fill="#f0dca4"/>
+  <path d="M742 1080C800 970 600 906 676 806 742 720 968 706 944 616 926 550 858 532 872 440h10c-8 90 72 112 84 178 18 92-196 100-262 192-60 84 110 158 66 270z" fill="#d9bf80" opacity=".6"/>
+  <g class="fence" fill="none" stroke="#c99a5e" stroke-linecap="round"><path stroke-width="9" d="M0 470c150-22 300-32 440-32M0 500c150-22 300-32 440-32M1010 456c280 0 600-22 910 4M1010 486c280 0 600-22 910 4"/><path stroke-width="13" d="${[20, 118, 216, 314, 412].map((x) => `M${x} ${462 - x * .045 - 12}v52`).join("")}${[1030, 1140, 1250, 1360, 1470, 1580, 1690, 1800, 1900].map((x) => `M${x} ${445 - Math.abs(1470 - x) * -.012 - 8}v52`).join("")}"/></g>
+  <ellipse cx="1290" cy="866" rx="338" ry="116" fill="#cfb878"/><ellipse cx="1290" cy="858" rx="318" ry="102" fill="url(#hv-w)"/>
+  <path d="M1090 824q26-14 52 0t52 0M1330 800q26-14 52 0t52 0M1180 900q30-15 60 0t60 0t60 0M1450 870q22-12 44 0t44 0" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" opacity=".55"/>
+  </g>
+  <g fill="var(--rock)"><path d="M1590 954c-3-20 12-34 34-35 24-1 38 13 40 35z"/><path d="M1006 938c-2-14 8-24 24-25 16 0 26 9 28 25z"/><path d="M950 906c-1-10 6-17 17-17s18 6 19 17z"/></g>
+  <g stroke="var(--leaf2)" stroke-width="8" stroke-linecap="round" fill="none"><path d="M1620 800c-4-40 2-66 14-92M1636 804c0-34 10-58 26-78M1604 806c-8-30-8-50-4-72"/></g><g fill="#8a5a2b"><rect x="1627" y="672" width="14" height="42" rx="7"/><rect x="1654" y="692" width="13" height="38" rx="6.5"/><rect x="1592" y="700" width="13" height="38" rx="6.5"/></g>
+  <g><path d="M-30 1080C10 900 6 600-20 380h120C74 560 84 860 150 1080z" fill="var(--trunk)"/><path d="M40 1080C60 880 50 620 40 380h60C74 560 84 860 150 1080z" fill="var(--trunk2)" opacity=".5"/><path d="M60 452c90-34 190-46 330-38 10 2 10 16 0 18-120 2-220 20-320 66z" fill="var(--trunk)"/><path d="M66 480c90-34 190-46 324-48 10 0 8 0 0 2-120 2-220 20-320 66z" fill="var(--trunk2)" opacity=".6"/>
+  <g fill="var(--leaf2)"><circle cx="10" cy="250" r="150"/><circle cx="150" cy="180" r="116"/><circle cx="250" cy="250" r="74"/></g><g fill="var(--leaf)"><circle cx="-10" cy="200" r="130"/><circle cx="120" cy="140" r="100"/><circle cx="222" cy="206" r="62"/><ellipse cx="398" cy="404" rx="34" ry="18" transform="rotate(-18 398 404)"/><ellipse cx="372" cy="440" rx="28" ry="14" transform="rotate(24 372 440)"/></g><path d="M40 90q60-34 120 0M180 160q30-14 56 8" stroke="#fff" stroke-width="12" stroke-linecap="round" fill="none" opacity=".2"/></g>
+  <g><path d="M1730 1080C1700 900 1712 740 1742 660c-14-90-10-180 8-236q8-24 36-24H1920v680z" fill="var(--rock)"/><path d="M1730 1080C1700 900 1712 740 1742 660c-14-90-10-180 8-236q6-18 22-22c-18 80-20 160-8 250-22 110-26 240-6 428z" fill="#fff" opacity=".2"/><path d="M1818 470q-10 50 6 96M1880 520q26 14 40 6" stroke="#55646a" stroke-width="7" stroke-linecap="round" fill="none" opacity=".4"/><path d="M1738 418q6-26 40-26h142v28q-20 12-44 2-24 16-50 2-24 14-46 0-22 12-42-6z" fill="var(--gr1)"/>
+  <path d="M1648 1080c-6-90 2-170 26-222 14-40 44-62 96-62h150v284z" fill="var(--rock)"/><path d="M1648 1080c-6-90 2-170 26-222 14-40 44-62 96-62-40 26-60 60-66 110-10 60-12 110-4 174z" fill="#fff" opacity=".2"/><path d="M1800 880q30 18 60 4M1750 960q-8 40 4 74" stroke="#55646a" stroke-width="7" stroke-linecap="round" fill="none" opacity=".4"/><path d="M1672 858c10-46 44-74 98-74h150v34q-24 14-50 2-26 16-54 2-26 16-52 4-20 26-92 32z" fill="var(--gr1)"/></g>
+  <g>${fern(120, 1086, 1.5)}${fern(210, 1090, 1, "leaf2")}${fern(1700, 1090, 1.3, "leaf2")}${fern(1790, 1094, 1)}</g>
+  <g fill="#fff"><circle cx="560" cy="640" r="5"/><circle cx="586" cy="652" r="4"/><circle cx="1120" cy="700" r="5"/><circle cx="1144" cy="690" r="4"/><circle cx="1560" cy="700" r="5"/><circle cx="470" cy="930" r="6"/><circle cx="498" cy="942" r="5"/></g><g fill="#ffd65a"><circle cx="1000" cy="1010" r="6"/><circle cx="1026" cy="1022" r="5"/><circle cx="1240" cy="660" r="5"/><circle cx="260" cy="700" r="5"/><circle cx="1680" cy="680" r="5"/></g>
+</svg>`;
+
+// Things for the sanctuary. Each stands on y=222 of a 240 x 240 box.
+const lie = (rx = 80, x = 120) => `<ellipse cx="${x}" cy="223" rx="${rx}" ry="${(rx * .13).toFixed(0)}" fill="#0b3b22" opacity=".16"/>`;
+const bloom = (x, y, r, c, m = "#ffd65a") => `<g fill="${c}">${[0, 72, 144, 216, 288].map((a) => `<circle cx="${(x + r * Math.sin(a * Math.PI / 180)).toFixed(1)}" cy="${(y - r * Math.cos(a * Math.PI / 180)).toFixed(1)}" r="${(r * .72).toFixed(1)}"/>`).join("")}</g><circle cx="${x}" cy="${y}" r="${(r * .55).toFixed(1)}" fill="${m}"/>`;
+const frond = (c, turns) => `<g fill="var(--${c})">${turns.flatMap((a) => [1, -1].map((m) => `<path transform="translate(120 106) scale(${m} 1) rotate(${a})" d="M0 0C20-32 64-44 106-18 72-18 34-8 0 0z"/>`)).join("")}</g>`;
+const THINGS = {
+  apple: { n: "Apple tree", s: "rustle", art: () => `${lie(74)}<path d="M100 222c8-32 8-60 2-92h34c-4 32-2 60 8 92z" fill="var(--trunk)"/><path d="M124 222c-2-32-2-60 0-92h12c-4 32-2 60 8 92z" fill="var(--trunk2)" opacity=".5"/><g fill="var(--leaf2)"><circle cx="62" cy="112" r="44"/><circle cx="178" cy="110" r="46"/><circle cx="120" cy="124" r="46"/></g><g fill="var(--leaf)"><circle cx="118" cy="66" r="56"/><circle cx="66" cy="96" r="40"/><circle cx="172" cy="92" r="42"/></g><path d="M84 40q30-26 62-6" stroke="#fff" stroke-width="9" stroke-linecap="round" fill="none" opacity=".25"/><g fill="#e5483a">${[[64, 104], [104, 62], [148, 78], [98, 132], [178, 116], [140, 128], [126, 98]].map(([x, y], i) => `<g${i === 5 ? ` class="drop"` : ""}><circle cx="${x}" cy="${y}" r="11"/><path d="M${x} ${y - 10}q2-7 7-8" stroke="var(--trunk2)" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="${x - 4}" cy="${y - 4}" r="3" fill="#fff" opacity=".6"/></g>`).join("")}</g>` },
+  pohutu: { n: "Pōhutukawa", s: "rustle", art: () => `${lie(84)}<path d="M112 222C100 180 78 160 56 142l12-10c24 14 38 26 48 40 0-20-4-36-10-52h16c4 16 6 32 6 48 12-20 30-32 54-44l10 12c-26 16-42 40-46 86z" fill="var(--trunk)"/><g fill="#2f7d52"><circle cx="60" cy="112" r="42"/><circle cx="120" cy="86" r="58"/><circle cx="182" cy="110" r="42"/></g><g fill="#3f9763"><circle cx="66" cy="90" r="36"/><circle cx="116" cy="60" r="44"/><circle cx="172" cy="86" r="38"/></g>${[[52, 88], [84, 58], [120, 34], [156, 60], [190, 92], [104, 92], [140, 100], [70, 124], [174, 124], [124, 64]].map(([x, y]) => `<g stroke="#e8343f" stroke-width="4" stroke-linecap="round"><path d="${[-70, -42, -14, 14, 42, 70].map((a) => `M${x} ${y + 6}l${(15 * Math.sin(a * Math.PI / 180)).toFixed(1)} ${(-15 * Math.cos(a * Math.PI / 180)).toFixed(1)}`).join("")}"/></g><circle cx="${x}" cy="${y + 7}" r="4" fill="#ffc14d"/>`).join("")}` },
+  ponga: { n: "Ponga", s: "rustle", art: () => `${lie(56)}<path d="M108 222c6-40 6-80 2-116h20c-2 36 0 76 6 116z" fill="#6d4a30"/><g stroke="#4d3220" stroke-width="4" stroke-linecap="round"><path d="M110 200l18-6M111 176l17-6M112 152l16-6M112 128l15-6"/></g>${frond("leaf2", [-66, -32, 2, 30])}${frond("leaf", [-50, -16, 16])}<path d="M118 100c-8-20 0-36 14-34 10 2 8 16-2 14" stroke="#a8d96c" stroke-width="7" stroke-linecap="round" fill="none"/>` },
+  flax: { n: "Flax bush", s: "rustle", art: () => `${lie(80)}<g stroke="#5b3a2c" stroke-width="6" stroke-linecap="round" fill="none"><path d="M112 200C108 140 100 90 84 34M130 200c6-60 18-104 36-150"/></g><g fill="#e8553a">${[[84, 34], [90, 52], [76, 50], [95, 72], [81, 70], [166, 50], [158, 68], [172, 68], [152, 86], [166, 88]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="6" ry="10"/>`).join("")}</g><g fill="var(--leaf2)"><path d="M108 222C70 170 40 130 8 116c40-2 86 30 122 100z"/><path d="M132 222c38-52 68-92 100-106-40-2-86 30-122 100z"/><path d="M104 222C84 150 70 100 44 62c40 24 72 80 86 156z"/><path d="M136 222c20-72 34-122 60-160-40 24-72 80-86 156z"/></g><g fill="var(--leaf)"><path d="M108 222C96 150 100 100 116 56c18 44 24 96 20 166z"/><path d="M100 222C76 176 50 150 26 150c36-10 76 14 104 68z"/><path d="M140 222c24-46 50-72 74-72-36-10-76 14-104 68z"/></g><path d="M118 80c4 44 6 90 4 138" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".25"/>` },
+  flowers: { n: "Flower patch", s: "chime", art: () => `${lie(90)}<g stroke="var(--leaf2)" stroke-width="7" stroke-linecap="round" fill="none"><path d="M44 220c0-26-4-44-8-62M84 220c0-40 4-66 2-100M124 220c-2-30 0-54 6-76M164 220c0-44-2-72 2-108M204 220c0-28 2-44 6-58"/></g><g fill="var(--leaf)"><path d="M44 214c-16-2-26-12-30-26 16 0 28 8 30 26zM84 200c16-4 24-14 26-30-16 4-26 12-26 30zM164 204c-18-4-26-16-28-32 18 4 28 14 28 32zM204 214c14-4 22-12 24-26-14 2-24 10-24 26z"/></g>${bloom(36, 152, 17, "#ff8fb8")}${bloom(86, 112, 21, "#fff", "#ffc12e")}${bloom(130, 138, 18, "#b48cf2")}${bloom(166, 104, 21, "#ff7a59")}${bloom(210, 158, 17, "#4fb3d9", "#fff3b0")}` },
+  berries: { n: "Berry bush", s: "rustle", art: () => `${lie(88)}<g fill="var(--leaf2)"><circle cx="58" cy="180" r="42"/><circle cx="182" cy="180" r="42"/><rect x="56" y="180" width="128" height="42" rx="20"/></g><g fill="var(--leaf)"><circle cx="120" cy="142" r="52"/><circle cx="70" cy="162" r="38"/><circle cx="170" cy="162" r="38"/><rect x="60" y="160" width="120" height="54" rx="26"/></g><path d="M92 112q24-18 50-6" stroke="#fff" stroke-width="8" stroke-linecap="round" fill="none" opacity=".25"/>${[[64, 158], [84, 188], [104, 132], [122, 172], [142, 138], [166, 184], [180, 156], [146, 202], [104, 206]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9" fill="#7a3fc4"/><circle cx="${x - 3}" cy="${y - 3}" r="2.6" fill="#fff" opacity=".7"/>`).join("")}` },
+  pond: { n: "Lily pond", s: "splash", art: () => `<ellipse cx="120" cy="186" rx="116" ry="42" fill="#cfb878"/><ellipse cx="120" cy="182" rx="106" ry="35" fill="#58bfe6"/><path d="M44 178q14-8 28 0t28 0M136 200q14-8 28 0t28 0" stroke="#fff" stroke-width="4.5" stroke-linecap="round" fill="none" opacity=".6"/><g fill="#3fa653"><path d="M92 196a26 10 0 1 0 6-14l-8 9z"/><path d="M160 176a24 9 0 1 0 5-12l-8 8z"/><path d="M62 192a16 6 0 1 0 4-8l-6 5z"/></g><g fill="#ff9cc4"><path d="M122 186c-14-4-20-14-18-24 8 2 14 8 18 24zM122 186c14-4 20-14 18-24-8 2-14 8-18 24z"/><path d="M122 186c-10-10-10-24 0-34 10 10 10 24 0 34z" fill="#ffc4dc"/></g><circle cx="122" cy="172" r="4" fill="#ffd65a"/><g stroke="var(--leaf2)" stroke-width="6" stroke-linecap="round"><path d="M22 184c-2-26 0-44 6-62M34 176c0-22 4-36 10-50"/></g><g fill="#8a5a2b"><rect x="22" y="96" width="11" height="30" rx="5.5"/><rect x="39" y="102" width="11" height="28" rx="5.5"/></g>` },
+  fall: { n: "Waterfall", s: "splash", art: () => `<ellipse cx="120" cy="200" rx="112" ry="26" fill="#cfb878"/><ellipse cx="120" cy="198" rx="100" ry="20" fill="#58bfe6"/><path d="M40 200c-8-50 0-96 26-116 6-36 34-56 62-54 34 2 50 26 54 56 24 20 30 66 20 114z" fill="var(--rock)"/><path d="M40 200c-8-50 0-96 26-116 0 40-10 76-2 116zM66 84c6-36 34-56 62-54-24 10-36 26-40 50z" fill="#fff" opacity=".22"/><path d="M92 44c14-6 44-6 56 0 8 40 4 110 14 156H80c8-46 4-116 12-156z" fill="#8fdcf6"/><path d="M106 52c-2 50-4 100-8 144M122 48c0 50 0 100 2 148M138 54c2 46 2 96 8 142" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".75"/><g fill="#fff"><circle cx="82" cy="200" r="12"/><circle cx="102" cy="206" r="14"/><circle cx="126" cy="207" r="15"/><circle cx="148" cy="205" r="13"/><circle cx="164" cy="199" r="11"/></g><g fill="var(--leaf)"><circle cx="58" cy="84" r="17"/><circle cx="76" cy="66" r="15"/><circle cx="178" cy="80" r="17"/><circle cx="164" cy="60" r="13"/></g>` },
+  nest: { n: "Nest", s: "peep", art: () => `${lie(94)}<g fill="#fff6df"><ellipse cx="86" cy="160" rx="25" ry="33" transform="rotate(-10 86 160)"/><ellipse cx="156" cy="160" rx="25" ry="33" transform="rotate(10 156 160)"/></g><ellipse cx="121" cy="152" rx="28" ry="37" fill="#d9f1fd"/><g fill="#7cc6e8"><circle cx="112" cy="138" r="5"/><circle cx="130" cy="146" r="6"/><circle cx="118" cy="158" r="4"/></g><g fill="#e8c98c"><circle cx="78" cy="148" r="4"/><circle cx="92" cy="156" r="5"/><circle cx="160" cy="146" r="5"/><circle cx="150" cy="158" r="4"/></g><path d="M22 168c6 36 44 54 98 54s92-18 98-54c-40 18-156 18-196 0z" fill="#a8743f"/><g stroke="#7c5128" stroke-width="6" stroke-linecap="round" fill="none"><path d="M30 184c50 20 130 20 180 0M44 204c50 14 104 14 152 0M20 170l-12-10M220 170l14-12M60 176l-20 34M180 176l22 32M110 184l-14 34M140 184l16 32"/></g>` },
+  log: { n: "Hollow log", s: "knock", art: () => `${lie(104)}<path d="M52 138h144c18 0 30 18 30 40s-12 42-30 42H52z" fill="var(--trunk)"/><path d="M60 196h160c-6 16-14 24-24 24H52z" fill="var(--trunk2)" opacity=".55"/><g stroke="var(--trunk2)" stroke-width="5" stroke-linecap="round"><path d="M110 158h54M130 180h64M104 200h40"/></g><ellipse cx="54" cy="179" rx="34" ry="42" fill="#d9b07a"/><ellipse cx="54" cy="180" rx="24" ry="31" fill="#4c3320"/><path d="M90 140c10-16 30-18 40-6 12-12 34-10 40 4 16-8 32-2 36 10z" fill="var(--leaf)"/><g><path d="M176 134c-2-10-2-16 0-22h12c2 8 2 14 0 22z" fill="#fff6df"/><path d="M158 114c2-18 14-26 25-26s22 8 24 26z" fill="#ff7a59"/><circle cx="174" cy="102" r="3.6" fill="#fff"/><circle cx="188" cy="98" r="4" fill="#fff"/></g>` },
+  den: { n: "Rock den", s: "knock", art: () => `${lie(106)}<path d="M14 222c-8-44 14-78 50-82 8-44 46-66 84-52 26 10 36 30 36 52 30 6 48 38 42 82z" fill="var(--rock)"/><path d="M14 222c-8-44 14-78 50-82-14 24-20 50-16 82zM64 140c8-44 46-66 84-52-30 4-48 18-56 44z" fill="#fff" opacity=".24"/><path d="M82 222c-4-46 12-72 42-72s46 26 42 72z" fill="#3a3340"/><path d="M96 222c0-32 8-52 28-52" stroke="#55495e" stroke-width="7" stroke-linecap="round" fill="none"/><g stroke="#5d6c72" stroke-width="5" stroke-linecap="round" fill="none" opacity=".55"><path d="M186 160q14 6 16 22M58 168q-12 10-12 24"/></g><g fill="var(--leaf)"><circle cx="150" cy="92" r="14"/><circle cx="168" cy="102" r="12"/><path d="M196 222c0-16 6-26 16-32 2 14-2 24-8 32zM210 222c4-12 12-18 22-20-2 10-8 18-16 20z"/></g>` },
+  mud: { n: "Mud bath", s: "squelch", art: () => `<ellipse cx="120" cy="192" rx="112" ry="36" fill="#7a5233"/><ellipse cx="120" cy="187" rx="100" ry="29" fill="#9b6d45"/><path d="M52 182c30-14 96-16 128-2" stroke="#b98a5e" stroke-width="7" stroke-linecap="round" fill="none"/><g fill="#8a5d3a"><circle cx="86" cy="196" r="13"/><circle cx="154" cy="194" r="16"/><circle cx="118" cy="204" r="9"/></g><g fill="#fff" opacity=".45"><circle cx="82" cy="191" r="4"/><circle cx="149" cy="188" r="5"/></g><g fill="var(--rock)"><path d="M4 206c-2-16 8-26 24-26 14 0 24 10 24 26z"/><path d="M192 208c-1-14 8-22 21-22s22 9 23 22z"/></g><g stroke="var(--leaf2)" stroke-width="6" stroke-linecap="round"><path d="M204 180c-2-18 0-30 6-42M216 182c0-16 4-26 10-36"/></g>` },
+  hive: { n: "Beehive", s: "buzz", art: () => `${lie(70)}<path d="M58 200h124v10H58zM70 208h12v14H70zM158 208h12v14h-12z" fill="var(--trunk2)"/><path d="M64 200c-8-18 0-34 12-40-6-18 4-32 16-36-2-18 12-30 28-30s30 12 28 30c12 4 22 18 16 36 12 6 20 22 12 40z" fill="#f3b63f"/><g stroke="#cf8a1e" stroke-width="6" stroke-linecap="round" fill="none"><path d="M70 162c30 10 70 10 100 0M88 126c20 8 44 8 64 0M64 196h112"/></g><path d="M106 200c-2-20 4-30 14-30s16 10 14 30z" fill="#5b3a18"/><g class="bees">${[[36, 96, 1], [196, 70, -1], [178, 128, -1]].map(([x, y, f]) => `<g transform="translate(${x} ${y}) scale(${f} 1)"><ellipse cx="-4" cy="-11" rx="8" ry="6" fill="#e6f6ff" transform="rotate(-24 -4 -11)"/><ellipse cx="6" cy="-11" rx="8" ry="6" fill="#fff" transform="rotate(18 6 -11)"/><ellipse rx="14" ry="10" fill="#ffd04a"/><path d="M-3-9v18M5-8v16" stroke="#3a2a1a" stroke-width="4.5"/><circle cx="10" cy="-2" r="2" fill="#22303a"/></g>`).join("")}</g>` },
+  shrooms: { n: "Toadstools", s: "boing", art: () => `${lie(78)}<path d="M96 220c6-30 6-50 2-74h42c-4 24-2 44 6 74z" fill="#fff3dc"/><path d="M34 152c4-54 46-80 86-80s80 26 84 80c-50 16-120 16-170 0z" fill="#ea4b3c"/><path d="M34 152c50 16 120 16 170 0-6 14-40 20-85 20s-79-6-85-20z" fill="#ffd9c2"/><g fill="#fff"><circle cx="78" cy="120" r="13"/><circle cx="120" cy="96" r="15"/><circle cx="162" cy="122" r="13"/><circle cx="118" cy="138" r="9"/></g><path d="M190 220c3-16 3-26 1-36h20c-2 10-1 20 3 36z" fill="#fff3dc"/><path d="M168 188c2-24 18-34 33-34s31 10 33 34c-18 6-48 6-66 0z" fill="#ff8a4a"/><circle cx="192" cy="174" r="5" fill="#fff"/><circle cx="210" cy="170" r="6" fill="#fff"/><path d="M36 220c2-10 2-18 1-26h14c-1 8 0 16 2 26z" fill="#fff3dc"/><path d="M20 198c2-18 13-26 24-26s22 8 24 26c-14 5-34 5-48 0z" fill="#f7a63c"/>` },
+  swing: { n: "Tyre swing", s: "creak", art: () => `${lie(96)}<path d="M36 222L74 44M112 222L74 44M128 222l38-178M204 222L166 44" stroke="var(--trunk)" stroke-width="12" stroke-linecap="round"/><path d="M58 44h124" stroke="var(--trunk2)" stroke-width="15" stroke-linecap="round"/><g class="sway"><path d="M120 48v78" stroke="#e8d3a0" stroke-width="6"/><circle cx="120" cy="156" r="30" fill="none" stroke="#3f464d" stroke-width="18"/><circle cx="120" cy="156" r="33" fill="none" stroke="#6c757d" stroke-width="3" stroke-dasharray="7 9"/></g>` },
+  house: { n: "Bird house", s: "peep", art: () => `${lie(40)}<path d="M112 222V130h16v92z" fill="var(--trunk)"/><path d="M68 76h104v64q0 6-6 6H74q-6 0-6-6z" fill="#4fb3d9"/><path d="M120 76h52v64q0 6-6 6h-46z" fill="#2f8bb2" opacity=".5"/><path d="M52 84L120 28l68 56-9 10-59-48-59 48z" fill="#ff7a59"/><circle cx="120" cy="106" r="18" fill="#22303a"/><path d="M108 132h24" stroke="var(--trunk2)" stroke-width="7" stroke-linecap="round"/><g class="peeper"><circle cx="120" cy="108" r="13" fill="#ffd65a"/><circle cx="125" cy="104" r="3" fill="#22303a"/><path d="M131 107l9 3-9 4z" fill="#ff8a3c"/></g>` },
+  lights: { n: "Lantern lights", s: "chime", art: () => `${lie(20, 30)}${lie(20, 210)}<path d="M24 222V60h11v162zM205 222V60h11v162z" fill="var(--trunk)"/><path d="M30 66c40 62 140 62 180 0" stroke="#5b4636" stroke-width="4.5" fill="none"/>${[[52, 92, "#ff7a59"], [86, 111, "#ffd65a"], [120, 117, "#6cc24a"], [154, 111, "#4fb3d9"], [188, 92, "#ff8fb8"]].map(([x, y, c]) => `<circle class="glowy" opacity=".0" cx="${x}" cy="${y + 20}" r="27" fill="${c}"/><path d="M${x - 5} ${y}h10v7h-10z" fill="#5b4636"/><ellipse cx="${x}" cy="${y + 21}" rx="14" ry="16" fill="${c}"/><ellipse cx="${x - 4}" cy="${y + 16}" rx="4" ry="6" fill="#fff" opacity=".65"/>`).join("")}<circle cx="29" cy="56" r="9" fill="#ffd65a"/><circle cx="211" cy="56" r="9" fill="#ffd65a"/>` },
+  mill: { n: "Windmill", s: "whirl", art: () => `${lie(60)}<path d="M82 222l14-120h48l14 120z" fill="#fff6df"/><path d="M122 222V102h22l14 120z" fill="#e6d3a8"/><path d="M88 106c4-22 18-34 32-34s28 12 32 34z" fill="#ff7a59"/><path d="M108 222v-28q0-12 12-12t12 12v28z" fill="var(--trunk2)"/><circle cx="120" cy="146" r="9" fill="#4fb3d9"/><g class="sails"><g fill="#fff" stroke="#c99a5e" stroke-width="4" stroke-linejoin="round">${[45, 135, 225, 315].map((a) => `<path transform="rotate(${a} 120 92)" d="M118 90V22h24v50z"/>`).join("")}</g><circle cx="120" cy="92" r="9" fill="#a8743f"/></g>` },
+};
+const thingPic = (k, cls = "") => `<svg class="th ${cls}" viewBox="0 0 240 240" aria-hidden="true">${THINGS[k].art()}</svg>`;
+
+// ---------- looking after them: drawings ----------
+// Food and tools, each in a 120 x 120 box.
+const leafy = (x, y, r, s = 1, c = "#4fae55") => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})"><path d="M0 0C4-20 22-30 44-26 42-6 24 6 0 0z" fill="${c}"/><path d="M4-2C16-12 26-17 36-21" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none" opacity=".45"/></g>`;
+const frondlet = (r, c) => `<g transform="translate(60 108) rotate(${r})"><path d="M0 0C-3-34-3-60 0-92" stroke="${c}" stroke-width="5" stroke-linecap="round" fill="none"/><g fill="${c}">${[-20, -34, -48, -62, -75, -86].map((y, i) => { const w = 24 - i * 3; return `<path d="M0 ${y}C${w * .4} ${y - 10} ${w} ${y - 12} ${w + 3} ${y - 8} ${w} ${y - 1} ${w * .5} ${y + 3} 0 ${y}zM0 ${y}C-${w * .4} ${y - 10}-${w} ${y - 12}-${w + 3} ${y - 8}-${w} ${y - 1}-${w * .5} ${y + 3} 0 ${y}z"/>`; }).join("")}</g></g>`;
+const FOODS = {
+  meat: { n: "meat", c: "#c4613a", art: `<path d="M74 76l22 22" stroke="#ecd3a2" stroke-width="14" stroke-linecap="round"/><circle cx="92" cy="106" r="10" fill="#ecd3a2"/><circle cx="105" cy="93" r="10" fill="#f3dfb6"/><path d="M18 26C40 2 84 12 90 48c4 26-16 44-40 42C22 88 0 48 18 26z" fill="#c4613a"/><path d="M90 48c4 26-16 44-40 42-10-1-19-6-26-14 34 8 58-10 56-52 5 6 9 14 10 24z" fill="#9c4526" opacity=".55"/><path d="M28 34c10-12 26-14 38-6" stroke="#f0a27c" stroke-width="9" stroke-linecap="round" fill="none"/>` },
+  fish: { n: "fish", c: "#5fa8dc", art: `<path d="M84 62l28-24c4 16 4 32 0 48z" fill="#3f86bd"/><path d="M8 62C22 34 62 26 92 62 62 98 22 90 8 62z" fill="#5fa8dc"/><path d="M12 68C30 90 64 92 92 62 72 74 40 78 12 68z" fill="#d8effb"/><path d="M46 36c8-12 22-14 32-8-2 8-6 14-12 18z" fill="#3f86bd"/><path d="M52 50q8 12 0 24M66 50q7 11 0 22" stroke="#3f86bd" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="28" cy="56" r="6.5" fill="#fff"/><circle cx="27" cy="56" r="3.6" fill="#22303a"/>` },
+  fern: { n: "ferns", c: "#4fae55", art: `${frondlet(-34, "#2f8d4b")}${frondlet(34, "#2f8d4b")}${frondlet(0, "#5cbf5c")}` },
+  leaves: { n: "leaves", c: "#4fae55", art: `<path d="M22 110C40 84 62 54 100 18" stroke="#8a5a2b" stroke-width="7" stroke-linecap="round" fill="none"/>${leafy(40, 86, -86, .95, "#2f8d4b")}${leafy(58, 62, -88, 1, "#4fae55")}${leafy(76, 42, -84, .9, "#2f8d4b")}${leafy(42, 84, 16, .95, "#5cbf5c")}${leafy(60, 60, 18, 1, "#2f8d4b")}${leafy(80, 38, 22, .8, "#5cbf5c")}` },
+  berries: { n: "berries", c: "#e5483a", art: `<path d="M60 14C54 30 40 40 34 56M60 14c2 18 0 30-2 44M60 14c8 14 20 26 26 40" stroke="#6b8f3c" stroke-width="5" stroke-linecap="round" fill="none"/>${leafy(60, 18, 12, .95)}${leafy(58, 18, -120, .8, "#2f8d4b")}${[[34, 66], [60, 72], [86, 64], [46, 92], [74, 94]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="17" fill="${i % 2 ? "#d8342b" : "#ee5a45"}"/><circle cx="${x - 6}" cy="${y - 6}" r="4.5" fill="#fff" opacity=".7"/>`).join("")}` },
+  worm: { n: "worms", c: "#f08aa0", art: `<path d="M14 86c12 14 26 8 30-10s18-26 30-12 24 6 28-14" stroke="#f08aa0" stroke-width="19" stroke-linecap="round" fill="none"/><path d="M26 86l6-10M46 66l12-2M74 64l-2 12M92 66l-8-8" stroke="#cf5f7a" stroke-width="4.5" stroke-linecap="round"/><path d="M98 34v22" stroke="#f08aa0" stroke-width="22" stroke-linecap="round"/><circle cx="94" cy="36" r="4.6" fill="#fff"/><circle cx="105" cy="36" r="4.6" fill="#fff"/><circle cx="95" cy="37" r="2.4" fill="#22303a"/><circle cx="106" cy="37" r="2.4" fill="#22303a"/><path d="M94 46q5 5 11 0" stroke="#22303a" stroke-width="3" stroke-linecap="round" fill="none"/>` },
+  kowhai: { n: "kōwhai flowers", c: "#ffcf2e", art: `<path d="M10 24C40 12 80 12 110 26" stroke="#8a5a2b" stroke-width="7" stroke-linecap="round" fill="none"/>${leafy(20, 22, 100, .5)}${leafy(98, 20, 60, .5)}${[[36, 18, 8], [64, 14, -2], [90, 20, -10]].map(([x, y, r], i) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${i === 1 ? 1.12 : .95})"><path d="M0 0v14" stroke="#6b8f3c" stroke-width="4" stroke-linecap="round"/><path d="M-9 14q9-8 18 0l-2 10H-7z" fill="#9a7b2a"/><path d="M-9 22C-18 40-16 60-10 74q5 6 10-2 5 8 10 2C16 60 18 40 9 22z" fill="#ffcf2e"/><path d="M0 24v46M-8 30c-4 14-4 28 0 40" stroke="#dc9e0c" stroke-width="3" stroke-linecap="round" fill="none"/></g>`).join("")}` },
+  moth: { n: "moths", c: "#c9a06c", art: `<g fill="#b98a55"><path d="M56 58C40 26 10 22 6 34c-2 18 16 38 50 34zM64 58c16-32 46-36 50-24 2 18-16 38-50 34z"/></g><g fill="#d9b684"><path d="M56 64C36 62 18 78 22 92c12 8 30-4 36-22zM64 64c20-2 38 14 34 28-12 8-30-4-36-22z"/></g><g fill="#7a5632"><circle cx="30" cy="44" r="7"/><circle cx="90" cy="44" r="7"/><circle cx="38" cy="80" r="5"/><circle cx="82" cy="80" r="5"/></g><ellipse cx="60" cy="68" rx="9" ry="24" fill="#8a6238"/><path d="M56 46C50 34 44 28 36 26M64 46c6-12 12-18 20-20" stroke="#7a5632" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="56" cy="52" r="3.4" fill="#fff"/><circle cx="64" cy="52" r="3.4" fill="#fff"/>` },
+  beetle: { n: "beetles", c: "#3f7f5b", art: `<g stroke="#2d3a34" stroke-width="6" stroke-linecap="round" fill="none"><path d="M34 52L16 42M30 70H10M36 88L20 102M86 52l18-10M90 70h20M84 88l16 14M50 26C46 16 40 12 32 12M70 26c4-10 10-14 18-14"/></g><circle cx="60" cy="34" r="17" fill="#2d3a34"/><path d="M60 40c26 0 34 20 34 38s-14 32-34 32-34-14-34-32 8-38 34-38z" fill="#3f8f63"/><path d="M60 42v66" stroke="#2a6344" stroke-width="5"/><path d="M38 62c2-8 8-13 14-14" stroke="#a8e2bf" stroke-width="7" stroke-linecap="round" fill="none"/><circle cx="53" cy="30" r="3.6" fill="#fff"/><circle cx="67" cy="30" r="3.6" fill="#fff"/>` },
+  shoots: { n: "juicy green shoots", c: "#7ac74f", art: `<g stroke-linecap="round" fill="none" stroke-width="9"><path d="M60 108C52 70 42 44 22 22" stroke="#5fae3c"/><path d="M62 108c4-40 14-66 36-88" stroke="#5fae3c"/><path d="M60 108C58 66 58 40 62 10" stroke="#8ed85e"/><path d="M56 108C44 86 30 72 12 64M66 108c10-22 22-34 42-42" stroke="#7ac74f"/></g><rect x="38" y="82" width="44" height="13" rx="6.5" fill="#e8c06a"/>` },
+};
+const foodPic = (k, cls = "") => `<svg class="food ${cls}" viewBox="0 0 120 120" aria-hidden="true">${FOODS[k].art}</svg>`;
+
+const BUBBLE = `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#dff5ff" opacity=".72"/><circle cx="20" cy="20" r="17" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M10 16q3-7 9-8" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/></svg>`;
+const FOAM = `<svg viewBox="0 0 60 60" aria-hidden="true"><g fill="#fff"><circle cx="30" cy="32" r="18"/><circle cx="14" cy="34" r="12"/><circle cx="46" cy="34" r="12"/><circle cx="22" cy="18" r="12"/><circle cx="40" cy="18" r="11"/><circle cx="30" cy="48" r="11"/></g><g fill="#cfeefb"><circle cx="24" cy="30" r="5"/><circle cx="42" cy="38" r="4"/><circle cx="37" cy="20" r="3.6"/><circle cx="16" cy="38" r="3"/></g></svg>`;
+const MUD = `<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M30 6c8-2 10 6 17 7 8 2 9 9 6 15 3 6 2 13-5 15-3 7-9 9-16 6-7 5-15 3-17-5C7 42 3 35 7 29c-3-8 1-14 9-14 2-7 7-10 14-9z" fill="#7a5233" stroke="#f6e6cd" stroke-opacity=".75" stroke-width="3"/><path d="M20 20c5-6 12-6 17-3" stroke="#a97b52" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="38" cy="36" r="4.5" fill="#5f3e25"/><circle cx="25" cy="38" r="3" fill="#5f3e25"/></svg>`;
+const SPONGE = `<path d="M16 46q0-14 14-14h60q14 0 14 14v34q0 14-14 14H30q-14 0-14-14z" fill="#ffd24a"/><path d="M16 66h88v14q0 14-14 14H30q-14 0-14-14z" fill="#f0b028"/><g fill="#e09a1c"><circle cx="36" cy="50" r="6"/><circle cx="58" cy="44" r="4"/><circle cx="80" cy="54" r="7"/><circle cx="50" cy="60" r="4"/><circle cx="92" cy="74" r="4"/><circle cx="40" cy="78" r="5"/><circle cx="68" cy="76" r="6"/></g><g fill="#fff"><circle cx="24" cy="30" r="11"/><circle cx="42" cy="22" r="14"/><circle cx="64" cy="24" r="12"/><circle cx="82" cy="30" r="9"/></g>`;
+const SHOWER = `<path d="M78 112C104 96 108 60 96 34" stroke="#8fa3b0" stroke-width="13" stroke-linecap="round" fill="none"/><path d="M92 40L64 14q-8-6-16 2L18 46q-8 8-2 16l6 6L94 42z" fill="#4fb3d9"/><path d="M22 68L96 42q4 8-2 14L38 86q-8 4-14-2z" fill="#2f8bb2"/><g stroke="#6cc9f0" stroke-width="7" stroke-linecap="round"><path d="M30 92l-6 12M48 88l-6 14M66 78l-6 14"/></g>`;
+// The brush's head is at the top left, where the finger is.
+const BRUSH = `<path d="M38 34L104 100" stroke="#ff6f61" stroke-width="19" stroke-linecap="round"/><path d="M56 48L98 90" stroke="#ff9d92" stroke-width="6" stroke-linecap="round"/><path d="M50 22L24 48" stroke="#ff6f61" stroke-width="15" stroke-linecap="round"/><g stroke="#fff" stroke-width="7" stroke-linecap="round"><path d="M42 18L28 4M34 26L20 12M26 34L12 20M18 42L4 28"/></g><path d="M40 6q-8 0-10 8-8 0-10 8-8 0-9 8" stroke="#7fd6f2" stroke-width="8" stroke-linecap="round" fill="none"/>`;
+const GLASS = `<path d="M26 26h68l-8 78q-1 8-9 8H43q-8 0-9-8z" fill="#dff3fc"/><path d="M30 54h60l-6 50q-1 8-8 8H44q-7 0-8-8z" fill="#58bfe6"/><path d="M30 54q8-7 15 0t15 0 15 0 15 0v8H31z" fill="#9adcf5"/><path d="M38 34l6 62" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".8"/>`;
+const BOWL = `<g fill="#d8342b"><circle cx="44" cy="48" r="15"/><circle cx="72" cy="46" r="16"/></g><g fill="#ee5a45"><circle cx="58" cy="36" r="16"/><circle cx="32" cy="58" r="11"/><circle cx="88" cy="58" r="12"/></g>${leafy(58, 26, 14, .8)}<path d="M8 58h104c0 32-20 50-52 50S8 90 8 58z" fill="#4fb3d9"/><path d="M8 58h104q0 7-1 13H9q-1-6-1-13z" fill="#8fd6ef"/><path d="M36 86l6-6 8 8 10-10 10 10 8-8 6 6" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".8"/>`;
+const TOOLS = { feed: { n: "Feed", c: ["#ff9f43", "#d9741a"], art: BOWL }, wash: { n: "Wash", c: ["#4fb3d9", "#2b86ab"], art: SPONGE }, teeth: { n: "Teeth", c: ["#8f76e6", "#6046b8"], art: BRUSH } };
+const tool = (art, cls = "") => `<svg class="tl ${cls}" viewBox="0 0 120 120" aria-hidden="true">${art}</svg>`;
+const HAND = `<svg class="hand" viewBox="0 0 80 100" aria-hidden="true"><path d="M30 8c6-3 12 0 13 7l4 28c10-3 24 0 28 8 5 12 2 28-6 36-8 9-28 10-38 1C24 82 12 68 8 60c-3-6 4-13 11-8l9 7L22 18c-1-5 3-9 8-10z" fill="#fff" stroke="#21382f" stroke-width="5" stroke-linejoin="round"/><path d="M47 44l2 14M59 45l1 12" stroke="#21382f" stroke-width="4" stroke-linecap="round"/></svg>`;
+// Sugar bugs: they giggle, hop off and mean no harm.
+const BUGS = [["#8fd14f", "#5a9a26"], ["#c08bf0", "#8a55c4"], ["#ffb347", "#d98419"]];
+const bugPic = (n) => { const [a, b] = BUGS[n % 3]; return `<svg viewBox="0 0 60 60" aria-hidden="true"><g stroke="${b}" stroke-width="5" stroke-linecap="round"><path d="M18 14L12 4M42 14l6-10M8 34l-6 4M52 34l6 4M20 50l-4 8M40 50l4 8"/></g><path d="M30 10c14 0 23 9 23 22s-9 21-23 21S7 45 7 32s9-22 23-22z" fill="${a}"/><circle cx="21" cy="28" r="7" fill="#fff"/><circle cx="39" cy="28" r="7" fill="#fff"/><circle cx="22" cy="29" r="3.6" fill="#22303a"/><circle cx="38" cy="29" r="3.6" fill="#22303a"/><path d="M20 40q10 9 20 0" stroke="#22303a" stroke-width="3.6" stroke-linecap="round" fill="none"/></svg>`; };
+const TWINKLE = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 0c2 13 7 18 20 20-13 2-18 7-20 20-2-13-7-18-20-20C13 18 18 13 20 0z" fill="#fff"/></svg>`;
+
+// What an animal sees in the mirror: its face from the front, mouth wide open. 400 x 300.
+// at says where there is something to clean.
+const UPPER = [[88, 140], [144, 129], [200, 125], [256, 129], [312, 140]], LOWER = [[118, 236], [172, 254], [228, 254], [282, 236]];
+const eyes = (l, r, y, k = 1) => [l, r].map((x) => `<circle cx="${x}" cy="${y}" r="${25 * k}" fill="#fff"/><circle cx="${x + 2}" cy="${y + 3}" r="${16 * k}" fill="#22303a"/><circle cx="${x + 8 * k}" cy="${y - 4 * k}" r="${5.5 * k}" fill="#fff"/>`).join("");
+const cheeks = (y) => `<g fill="#ff8f8f" opacity=".5"><ellipse cx="36" cy="${y}" rx="24" ry="15"/><ellipse cx="364" cy="${y}" rx="24" ry="15"/></g>`;
+const SMILES = {
+  teeth: (sharp) => {
+    const up = sharp ? "M-23 0Q0-7 23 0L5 50q-5 8-10 0z" : "M-23 0Q0-7 23 0V36q0 12-12 12h-22q-12 0-12-12z", low = sharp ? "M-22 0Q0 8 22 0L5-42q-5-8-10 0z" : "M-23 0Q0 8 23 0V-30q0-12-12-12h-22q-12 0-12 12z";
+    return { at: [...UPPER.map(([x, y]) => [x, y + 24]), ...LOWER.map(([x, y]) => [x, y - 20])],
+      art: `<path d="M0 0h400v300H0z" fill="var(--a)"/><path d="M0 214q200 96 400 0v86H0z" fill="var(--b)" opacity=".45"/>${eyes(128, 272, 52)}<g fill="var(--b)"><ellipse cx="180" cy="86" rx="7" ry="5"/><ellipse cx="220" cy="86" rx="7" ry="5"/></g>${cheeks(118)}
+        <path d="M42 132Q200 92 358 132 366 286 200 288 34 286 42 132z" fill="#7a2230"/><path d="M122 262q78-46 156 0-30 26-78 26t-78-26z" fill="#ff9fae"/><path d="M200 246v34" stroke="#e57f90" stroke-width="5" stroke-linecap="round"/>
+        ${UPPER.map(([x, y], i) => `<g class="tooth" data-n="${i}" transform="translate(${x} ${y - 4}) rotate(${(i - 2) * -4})"><path d="${up}" fill="#fff"/><path class="film" d="${up}" fill="#e9c94c"/></g>`).join("")}${LOWER.map(([x, y], i) => `<g class="tooth" data-n="${i + 5}" transform="translate(${x} ${y + 6}) rotate(${(i - 1.5) * -7})"><path d="${low}" fill="#fff"/><path class="film" d="${low}" fill="#e9c94c"/></g>`).join("")}
+        <path d="M42 132Q200 92 358 132l1 19Q200 114 41 151z" fill="#ef8797"/><path d="M50 218q16 30 66 40 84 22 168 0 50-10 66-40-8 70-150 70T50 218z" fill="#ef8797"/>` };
+  },
+  beak: (a, k = 1) => {
+    const at = k < 1 ? [[173, 124], [227, 124], [182, 166], [221, 172], [200, 214]] : [[146, 128], [200, 118], [254, 128], [162, 172], [238, 172], [200, 216]], w = (x) => 200 + (x - 200) * k;
+    return { at,
+      art: `<path d="M0 0h400v300H0z" fill="var(--a)"/><path d="M0 200q200 110 400 0v100H0z" fill="var(--c)" opacity=".8"/>${eyes(94, 306, 66, 1.12)}${cheeks(128)}
+        <path d="M${w(138)} 190Q200 224 ${w(262)} 190L${w(238)} 236Q200 278 ${w(162)} 236z" fill="${a.beak[1]}"/><path d="M${w(172)} 224q28-18 56 0-8 20-28 22-20-2-28-22z" fill="#ff9fae" opacity="${k < 1 ? 0 : 1}"/>
+        <path d="M${w(108)} 122Q200 66 ${w(292)} 122 ${w(286)} 196 200 262 ${w(114)} 196 ${w(108)} 122z" fill="${a.beak[0]}"/><path d="M${w(292)} 122Q${w(286)} 196 200 262 ${w(236)} 190 ${w(238)} 98 ${w(272)} 106 ${w(292)} 122z" fill="${a.beak[1]}" opacity=".45"/><path d="M${w(136)} 116q26-16 48-18" stroke="#fff" stroke-width="9" stroke-linecap="round" fill="none" opacity=".45"/><g fill="#22303a" opacity=".55"><ellipse cx="${w(178)}" cy="${k < 1 ? 236 : 112}" rx="5" ry="7"/><ellipse cx="${w(222)}" cy="${k < 1 ? 236 : 112}" rx="5" ry="7"/></g>` };
+  },
+  jaws: () => ({ at: [[112, 168], [142, 204], [174, 232], [288, 168], [258, 204], [226, 232]],
+    art: `<path d="M0 0h400v300H0z" fill="var(--a)"/><path d="M0 220q200 80 400 0v80H0z" fill="var(--b)" opacity=".5"/><g stroke="var(--d)" stroke-width="13" stroke-linecap="round" fill="none"><path d="M166 44C160 20 146 4 126-8M234 44c6-24 20-40 40-52"/></g>${eyes(88, 312, 76, 1.05)}<path d="M150 96q50-22 100 0l-10 44q-40 16-80 0z" fill="var(--b)"/>
+      <path d="M140 146h120l-14 66q-46 22-92 0z" fill="#7a2230"/><g fill="var(--d)"><path d="M96 128c30-16 58-4 66 18 6 34 14 56 36 76l-4 26C140 256 78 212 96 128z"/><path d="M304 128c-30-16-58-4-66 18-6 34-14 56-36 76l4 26c54 8 116-36 98-120z"/></g><g stroke="#fff" stroke-width="8" stroke-linecap="round" fill="none" opacity=".25"><path d="M112 148c-2 28 6 48 22 64M288 148c2 28-6 48-22 64"/></g>` }),
+};
+
+// ---------- a packet for the album ----------
+// r is how rare the card inside is (the foil gives it away), torn is how far it has been ripped open, 0 to 3.
+const FOIL = [null, ["#ff8a73", "#dc4f3b"], ["#45bd84", "#1b7f50"], ["#6a92fb", "#3355c6"], ["#ffd353", "#d58d00"]];
+const PACKET = (r, torn = 0) => {
+  const [a, b] = FOIL[r] || FOIL[1], fold = (y) => Array.from({ length: 15 }, (_, i) => `M${20.5 + i * 8.5} ${y}v16`).join("");
+  const top = torn ? "M12 46l9-5 12 7 13-6 15 5 12-7 14 6 13-5 12 6 14-6 11 5 11-4" : "M12 40H148";
+  return `<svg class="pkt" viewBox="0 0 160 222" aria-hidden="true">${torn ? `<path d="M15 36h130v40H15z" fill="${b}"/>` : ""}
+    ${torn > 2 ? `<rect x="27" y="8" width="106" height="120" rx="11" fill="#fffdf5"/><rect x="34" y="15" width="92" height="106" rx="7" fill="${a}" opacity=".55"/>` : ""}
+    <path d="${top}V206${"l-8.5 8-8.5-8".repeat(8)}z" fill="${a}"/><path d="M12 176h136v30${"l-8.5 8-8.5-8".repeat(8)}z" fill="${b}" opacity=".35"/><path d="${fold(184)}" stroke="#fff" stroke-width="2" opacity=".3"/>
+    <path d="M36 52h26L34 172H12v-22z" fill="#fff" opacity=".2"/>
+    <path d="M80 62l15 30.5 33.500 4.900-24.200 23.600 5.700 33.400L80 138.600 50 154.400l5.700-33.400L31.500 97.400 65 92.500z" fill="#fff" stroke="${b}" stroke-width="5" stroke-linejoin="round"/><path d="M71 106c0-12 18-12 18-.5 0 7.500-9 7.500-9 15M80 130v.5" fill="none" stroke="${b}" stroke-width="7" stroke-linecap="round"/>
+    ${torn > 2 ? "" : `<g${torn ? ` transform="rotate(${torn * 7} 148 40)"` : ""}><path d="M12 40V14${"l8.500-8 8.500 8".repeat(8)}V40z" fill="${b}"/><path d="${fold(18)}" stroke="#fff" stroke-width="2" opacity=".3"/></g>`}</svg>`;
+};
+// Stands where a picture would be.
+const NOPIC = `<svg class="np" viewBox="0 0 48 40" aria-hidden="true"><rect x="2" y="2" width="44" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="15" cy="14" r="4" fill="currentColor"/><path d="M6 33l12-12 7 7 7-9 11 14z" fill="currentColor"/></svg>`;
 
 // ---------- the animals ----------
 // Five kinds, each strong against one and careful of another, in a ring:
@@ -564,6 +752,10 @@ const I = {
   cloud: "M19.3 10A7.5 7.5 0 0 0 5.3 8 6 6 0 0 0 6 20h13a5 5 0 0 0 .3-10z",
   moon: "M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.4A5.4 5.4 0 0 1 13.4 3.1C12.9 3 12.5 3 12 3z",
   book: "M12 6.5C10.3 5.1 7.9 4.5 5.5 4.5c-1.2 0-2.4.2-3.5.6v13.8c1.1-.4 2.3-.6 3.5-.6 2.4 0 4.8.6 6.5 2 1.7-1.4 4.1-2 6.5-2 1.2 0 2.4.2 3.5.6V5.1c-1.1-.4-2.3-.6-3.5-.6-2.4 0-4.8.6-6.5 2zm8 10.2c-.5-.1-1-.1-1.5-.1-1.9 0-3.9.4-5.5 1.2V7.9c1.5-.9 3.5-1.4 5.5-1.4.5 0 1 0 1.5.1z",
+  swap: "M17.7 6.3A8 8 0 0 0 4.1 11h2.1a6 6 0 0 1 10-3.3L13 11h8V3zM19.9 13h-2.1a6 6 0 0 1-10 3.3L11 13H3v8l3.3-3.3A8 8 0 0 0 19.9 13z",
+  thumb: "M2 21h3.5V9.5H2zm20-10.4a2 2 0 0 0-2-2h-6l1-4.5V3.8c0-.4-.2-.8-.4-1.1L13.5 1.7 7.3 8c-.4.4-.6.9-.6 1.4V19a2 2 0 0 0 2 2h8.5c.8 0 1.5-.5 1.8-1.2l2.9-6.6c.1-.3.1-.5.1-.8z",
+  one: "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 20.5c0-3.6 3.6-6 8-6s8 2.4 8 6z",
+  two: "M8.3 5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM16.4 6a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM1.5 20c0-3.3 3-5.6 6.8-5.6s6.8 2.3 6.8 5.6zM17 20c0-2.3-.9-4.2-2.4-5.6.6-.1 1.2-.2 1.8-.2 3.4 0 6.1 2.1 6.1 5.8z",
   print: "M19 8H5a3 3 0 0 0-3 3v6h4v4h12v-4h4v-6a3 3 0 0 0-3-3zm-3 11H8v-5h8zm3-7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM18 3H6v4h12z",
 };
 const ic = (k, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${I[k]}"/></svg>`;
@@ -602,9 +794,204 @@ function readReward(i) {
   return { uid: i.uid, name: i.summary, icon: f.icon || "🎁", stars: Math.max(1, int(f.stars, 1)), check: f.check === "yes", once: f.once === "yes", away: i.status === "completed" };
 }
 function readLog(i) { const f = fields(i.description); return { ...f, uid: i.uid, name: i.summary, icon: f.icon || "⭐", stars: int(f.stars), at: f.at || "" }; }
-function readAnimal(i) { const f = fields(i.description); return { uid: i.uid, name: i.summary, id: BY[f.species] ? f.species : ANIMALS[0].id, look: Math.min(LOOKS.length - 1, int(f.look)), n: int(f.n), hatched: f.hatched || "" }; }
+function readAnimal(i) {
+  const f = fields(i.description), beat = {}, p = /^(\S+) (\d+)$/.exec(f.played || "") || [], [day, ...did] = (f.care || "").split(" ");
+  for (const [, k, n] of (f.beat || "").matchAll(/([a-z]+) (\d+)/g)) if (KINDS[k]) beat[k] = int(n);
+  return { uid: i.uid, name: i.summary, id: BY[f.species] ? f.species : ANIMALS[0].id, look: Math.min(LOOKS.length - 1, int(f.look)), n: int(f.n), hatched: f.hatched || "",
+    beat, wins: Object.values(beat).reduce((x, y) => x + y, 0), played: { day: p[1] || "", n: int(p[2]) }, care: { day, did }, hearts: int(f.hearts) };
+}
 const writeJob = (j) => ["icon: " + j.icon, "stars: " + j.stars, "when: " + j.when, j.days && j.days.length && j.days.length < 7 ? "days: " + j.days.join(",") : "", j.check ? "check: yes" : "", j.once ? "once: yes" : ""].filter(Boolean).join("\n");
 const writeReward = (r) => ["icon: " + r.icon, "stars: " + r.stars, r.check ? "check: yes" : "", r.once ? "once: yes" : ""].filter(Boolean).join("\n");
+
+// ---------- battles: the rules ----------
+// Friendly ones. An animal that runs out of hearts has a nap, and nothing is ever lost.
+//
+// Each turn both animals pick a move. The moves go round in a ring, and each is one of an
+// animal's strengths: fast beats strong, clever beats fast, strong beats clever. A move that
+// gets through takes a heart, two if the animal is good at it, and one more if its kind beats
+// the other's kind. If both pick the same one, whoever is better at it takes a heart. Being
+// tough is what gives an animal its hearts. After three turns it can do its special, which
+// always gets through.
+const MOVES = [
+  { n: "Strong", s: 0, c: ["#f0643c", "#b8401d"], i: "M3 18.3C3 18.3 4 7.1 7 3l5 1-1 3.1H9v7.2h1c2-3.1 6.1-4.2 8.6-3.1 3.3 1.5 3 6.1 0 8.2C16.2 21 9 22.4 3 18.3z", plan: "is going to push!", noise: ["THUMP!", "BOOF!", "BONK!"] },
+  { n: "Fast", s: 1, c: ["#1f93d6", "#11628f"], i: "M7 2v11h3v9l7-12h-4l4-8z", plan: "is going to dash!", noise: ["ZOOM!", "WHOOSH!", "ZIP!"] },
+  { n: "Clever", s: 3, c: ["#8a63e0", "#5b3aa8"], i: "M12 2a7 7 0 0 0-4 12.7V17q0 1 1 1h6q1 0 1-1v-2.3A7 7 0 0 0 12 2zM9 19.6h6V21q0 1-1 1h-4q-1 0-1-1z", plan: "has a trick!", noise: ["TA-DA!", "TRICKED!", "PEEKABOO!"] },
+];
+const SPECIAL = 3, CHARGE = 3;
+const HEART = "M12 21C6 15.8 2.4 12.6 2.4 8.6 2.4 5.6 4.7 3.3 7.6 3.3c1.7 0 3.4.8 4.4 2.2 1-1.4 2.7-2.2 4.4-2.2 2.9 0 5.2 2.3 5.2 5.3 0 4-3.6 7.2-9.6 12.4z";
+const beatenMove = (m) => (m + 2) % 3; // the one that m beats
+const answerTo = (m) => (m + 1) % 3; // the one that beats m
+const bestMove = (a) => MOVES.reduce((b, v, i) => (a.s[v.s] > a.s[MOVES[b].s] ? i : b), 0);
+const heartsOf = (a) => 5 + Math.ceil(a.s[2] / 3);
+const powerOf = (a, m, other) => (m === SPECIAL || a.s[MOVES[m].s] >= 7 || m === bestMove(a) ? 2 : 1) + (KINDS[a.t].beats === other.t ? 1 : 0);
+const total = (a) => a.s.reduce((n, x) => n + x);
+
+// One turn. win says who got through (0 or 1, or -1 for neither or both), lost is the hearts each gives up.
+function clash(a, b, m, n) {
+  if (m === SPECIAL && n === SPECIAL) return { win: -1, lost: [powerOf(b, n, a), powerOf(a, m, b)] };
+  if (m === n) {
+    const x = a.s[MOVES[m].s], y = b.s[MOVES[m].s];
+    return x === y ? { win: -1, lost: [1, 1] } : x > y ? { win: 0, lost: [0, 1] } : { win: 1, lost: [1, 0] };
+  }
+  const first = m === SPECIAL || (n !== SPECIAL && beatenMove(m) === n);
+  return first ? { win: 0, lost: [0, powerOf(a, m, b)] } : { win: 1, lost: [powerOf(b, n, a), 0] };
+}
+
+// A visitor plays to its strengths, but not the same way twice if it can help it.
+function visitorMove(a, last) {
+  const w = MOVES.map((v, i) => a.s[v.s] ** 2 * (i === last ? .5 : 1));
+  let r = Math.random() * w.reduce((x, y) => x + y);
+  return w.findIndex((x) => (r -= x) < 0);
+}
+// It gets harder as the wins add up. shows: how often the visitor gives away what it is about to
+// do. less: hearts it goes without. special: turns until it can do its own. reach: how much
+// better than the child's best animal it may be.
+const LEVELS = [{ wins: 0, shows: 1, less: 1, special: 0, reach: 3, hint: true }, { wins: 6, shows: .65, less: 0, special: 4, reach: 6 }, { wins: 20, shows: .35, less: -1, special: 3, reach: 99 }];
+
+// What each animal calls its strong, fast and clever moves, and its special.
+const TRICKS = {
+  rex: ["Big stomp", "Thunder run", "Good sniff", "Mighty roar"],
+  tri: ["Head push", "Gallop", "Frill flash", "Three-horn charge"],
+  steg: ["Tail swing", "Little trot", "Colour flash", "Spiky spin"],
+  ptera: ["Wing flap", "Swoop", "Loop the loop", "Sky dive"],
+  brach: ["Heavy step", "Long stride", "Peek from above", "Earth wobble"],
+  raptor: ["Big jump", "Zoom", "Sneak up", "Feather flurry"],
+  anky: ["Tail thump", "Shuffle", "Play rock", "Mega tail thump"],
+  plesio: ["Big splash", "Flipper dash", "Bubble trick", "Giant wave"],
+  para: ["Tail push", "Quick trot", "Echo toot", "Super toot"],
+  spino: ["Big shove", "River dash", "Sail trick", "Monster splash"],
+  pachy: ["Head bonk", "Fast run-up", "Spin about", "Mega bonk"],
+  theri: ["Giant hug", "Fluffy dash", "Tickle", "Tickle storm"],
+  kiwi: ["Little kick", "Bush dash", "Fern hide", "Super kiwi kick"],
+  kea: ["Beak push", "Swoop", "Shoelace trick", "Giant snowball"],
+  tuatara: ["Tail flick", "Quick dart", "Stay very still", "Third-eye stare"],
+  pukeko: ["Big-foot stomp", "Swamp sprint", "Tail flick", "Swamp splash"],
+  hoiho: ["Belly bump", "Deep dive", "Fish trick", "Giant noise"],
+  ruru: ["Wing whoosh", "Silent swoop", "Big-eye stare", "Midnight hoot"],
+  tui: ["Feather puff", "Zip and dive", "Copycat", "Two-voice song"],
+  kakapo: ["Branch bounce", "Bumpy jog", "Look like moss", "Big boom"],
+  weta: ["Leg kick", "Scuttle", "Freeze", "Spiky wave"],
+  tuna: ["Tail swish", "Slippery slide", "Mud hide", "Waterfall climb"],
+  moa: ["Big kick", "Giant stride", "Look over there", "Sky-high stomp"],
+  pouakai: ["Wing beat", "Swoop", "Cloud hide", "Storm dive"],
+};
+
+// ---------- looking after them: the facts ----------
+// One line each. eats: what it really eats, or ate. no: food to offer beside that, which it doesn't.
+// say: about its food. shine: about its teeth. smile: sharp or flat teeth, beak, thin (a narrow beak) or jaws.
+// mouth: where food goes. mud: where mud sits, well inside its outline and off its face. Both are in the
+// animal's own 200 x 180 box. beak: its two colours.
+const CARE = {
+  rex: { eats: "meat", no: "fern kowhai shoots leaves", say: "T. rex ate meat.", shine: "About sixty big teeth. That's a lot of brushing!", smile: "sharp", mouth: [158, 82], mud: "104,40 80,154 118,104 172,54 30,134 120,144 66,112" },
+  tri: { eats: "fern", no: "meat fish worm moth", say: "Triceratops ate ferns.", shine: "Rows of teeth that snip like scissors.", smile: "flat", mouth: [180, 110], mud: "134,50 52,154 118,122 66,94 108,84 80,130 34,116" },
+  steg: { eats: "fern", no: "meat fish worm beetle", say: "Stegosaurus ate ferns, down near the ground.", shine: "Tiny teeth for such a big animal!", smile: "flat", mouth: [180, 120], mud: "96,88 22,120 62,154 142,114 108,142 58,110 126,82" },
+  ptera: { eats: "fish", no: "leaves fern berries shoots", say: "Pteranodon ate fish from the sea.", shine: "My name means wings and no teeth. So let's polish my beak!", smile: "thin", mouth: [170, 68], mud: "92,72 174,48 26,48 104,126 138,68 104,92 56,66", beak: ["#ffc64d", "#d99a1c"] },
+  brach: { eats: "leaves", no: "meat fish worm moth", say: "Brachiosaurus ate leaves from the treetops.", shine: "My teeth are shaped like spoons.", smile: "flat", mouth: [174, 40], mud: "130,96 24,130 86,142 58,108 140,64 98,108 52,150" },
+  raptor: { eats: "meat", no: "fern kowhai shoots leaves", say: "Velociraptor ate meat.", shine: "Small teeth, and very sharp!", smile: "sharp", mouth: [174, 72], mud: "154,42 28,104 110,122 100,44 118,78 66,122 86,154" },
+  anky: { eats: "fern", no: "meat fish worm beetle", say: "Ankylosaurus ate ferns.", shine: "My teeth are shaped like little leaves.", smile: "flat", mouth: [180, 122], mud: "88,86 34,120 114,154 134,108 64,136 104,120 56,98" },
+  plesio: { eats: "fish", no: "leaves fern berries kowhai", say: "Plesiosaurs ate fish.", shine: "Long, thin teeth for catching fish.", smile: "sharp", mouth: [176, 40], mud: "84,118 148,58 148,110 40,122 108,142 56,136 118,118" },
+  para: { eats: "leaves", no: "meat fish worm moth", say: "Parasaurolophus ate leaves and twigs.", shine: "Hundreds of teeth, all squeezed together!", smile: "flat", mouth: [184, 76], mud: "116,94 26,112 72,24 74,146 118,34 76,108 104,130" },
+  spino: { eats: "fish", no: "leaves fern berries kowhai", say: "Spinosaurus ate lots of fish.", shine: "Pointy teeth, for holding slippery fish.", smile: "sharp", mouth: [184, 92], mud: "88,48 74,152 126,110 62,98 26,126 94,122 100,84" },
+  pachy: { eats: "leaves", no: "fish worm moth beetle", say: "Pachycephalosaurus ate leaves and seeds.", shine: "Little teeth for nibbling leaves.", smile: "flat", mouth: [166, 78], mud: "118,28 80,154 110,96 168,54 118,136 38,134 100,60" },
+  theri: { eats: "leaves", no: "meat fish worm beetle", say: "Therizinosaurus ate leaves.", shine: "A beak at the front, and little teeth behind.", smile: "flat", mouth: [160, 54], mud: "108,78 44,138 120,154 84,120 124,116 94,36 76,150" },
+  kiwi: { eats: "worm", no: "fish meat kowhai fern", say: "Kiwi sniff out worms in the dark.", shine: "Birds have no teeth, so polish my beak. My nose is at the very tip!", smile: "thin", mouth: [195, 114], mud: "118,74 40,126 96,128 68,80 98,96 66,114 90,58", beak: ["#f2dcb0", "#c9a970"] },
+  kea: { eats: "berries", no: "fish fern", say: "Kea love berries. But never feed a wild one!", shine: "Birds have no teeth. This beak can undo your shoelaces!", smile: "beak", mouth: [178, 80], mud: "110,44 48,152 118,130 72,96 126,92 78,130 92,68", beak: ["#5b6b73", "#33424a"] },
+  tuatara: { eats: "beetle", no: "fish fern kowhai berries", say: "Tuatara eat beetles and wētā.", shine: "My teeth are part of my jaw, and I only get one set!", smile: "sharp", mouth: [184, 114], mud: "88,108 24,126 144,116 60,146 116,142 118,112 56,116" },
+  pukeko: { eats: "shoots", no: "kowhai fern meat", say: "Pūkeko hold green shoots in one foot, like a parrot.", shine: "Birds have no teeth, so polish my big red beak!", smile: "beak", mouth: [192, 60], mud: "128,64 78,110 120,102 48,90 96,80 72,86 100,122", beak: ["#f0503c", "#b93325"] },
+  hoiho: { eats: "fish", no: "leaves fern berries kowhai", say: "Hoiho catch fish at the bottom of the sea.", shine: "Birds have no teeth, but my tongue is spiky, to hold fish!", smile: "beak", mouth: [188, 68], mud: "100,36 126,152 80,104 146,92 114,120 108,76 86,140", beak: ["#f49a7c", "#cf6448"] },
+  ruru: { eats: "moth", no: "fern kowhai berries shoots", say: "Ruru catch moths in the dark.", shine: "Birds have no teeth, so polish my little hooked beak.", smile: "thin", mouth: [108, 98], mud: "72,110 156,136 108,146 134,118 62,142 84,132 102,122", beak: ["#f0bf52", "#c08a1e"] },
+  tui: { eats: "kowhai", no: "fish meat fern shoots", say: "Tūī love kōwhai flowers. They sip the nectar.", shine: "Birds have no teeth. My tongue has a tiny brush on the end!", smile: "thin", mouth: [188, 64], mud: "114,62 40,144 94,130 128,102 90,90 68,112 106,108", beak: ["#4a545c", "#2b343b"] },
+  kakapo: { eats: "berries", no: "fish meat worm moth", say: "Kākāpō love berries from the rimu tree.", shine: "Birds have no teeth. I chew leaves into little balls with this beak!", smile: "beak", mouth: [176, 92], mud: "112,46 38,146 112,132 56,92 138,100 68,130 98,82", beak: ["#efe5cb", "#bfae88"] },
+  weta: { eats: "leaves", no: "fish meat worm kowhai", say: "Giant wētā eat fresh leaves.", shine: "No teeth, just strong jaws that close sideways.", smile: "jaws", mouth: [176, 120], mud: "66,92 140,108 98,122 48,112 72,124 118,98 92,98" },
+  tuna: { eats: "worm", no: "fern leaves kowhai berries", say: "Eels eat worms, and fish when they get bigger.", shine: "Rows of small, sharp teeth.", smile: "sharp", mouth: [188, 94], mud: "138,60 30,62 80,112 38,96 36,26 104,86 58,112" },
+  moa: { eats: "leaves", no: "fish meat worm moth", say: "Moa ate leaves and twigs.", shine: "Birds have no teeth. This beak could snip off twigs!", smile: "beak", mouth: [192, 34], mud: "120,76 32,104 80,122 136,36 62,84 112,110 54,114", beak: ["#f3dfb2", "#c9ab6d"] },
+  pouakai: { eats: "meat", no: "fern leaves kowhai berries", say: "Pouākai ate meat.", shine: "Birds have no teeth. What a big hooked beak!", smile: "beak", mouth: [152, 50], mud: "94,38 96,146 170,34 32,34 108,98 58,66 150,70", beak: ["#ffc63d", "#d0901a"] },
+};
+const mouthOf = (a) => { const c = CARE[a.id], k = c.smile; return k === "sharp" || k === "flat" ? SMILES.teeth(k === "sharp") : k === "jaws" ? SMILES.jaws() : SMILES.beak(c, k === "thin" ? .6 : 1); };
+const places = (text) => text.split(" ").map((p) => p.split(",").map(Number));
+
+// A job of the child's own that is the same thing, told by its picture. Doing it first makes an animal extra happy.
+const OWN = { feed: "🍽 🐾 🍎 🥦 🥕 🐶 🐱 🐔 🐴", wash: "🛁 🚿 🧼 🧽", teeth: "🪥" };
+const WISHES = ["feed", "wash", "teeth"];
+
+// Where everybody lives, on a 1920 x 1080 picture: across, down (where its feet are) and how wide.
+const HOMES = {
+  ptera: [500, 330, 170], pouakai: [1590, 322, 180], ruru: [150, 430, 104], tui: [282, 414, 106], kea: [1838, 398, 124], tuatara: [1806, 790, 158],
+  pachy: [620, 552, 150], steg: [1090, 566, 178], para: [1330, 560, 176], moa: [1636, 586, 164],
+  rex: [420, 684, 232], raptor: [744, 676, 164], brach: [1216, 700, 270], theri: [1500, 716, 200],
+  tri: [300, 880, 236], anky: [560, 846, 196], plesio: [1160, 890, 236], tuna: [1424, 908, 200], pukeko: [1640, 830, 130], spino: [900, 880, 238],
+  kiwi: [250, 1046, 150], kakapo: [466, 1040, 172], weta: [664, 1042, 140], hoiho: [1244, 1046, 156],
+};
+const homeOf = (a) => { const [x, y, w] = HOMES[a.id]; return a.look ? [x + w * (a.look === 1 ? .5 : -.5), y - w * .1, w * .8] : [x, y, w]; };
+// Where new things can go.
+const PLOTS = [[230, 560, 150], [820, 548, 140], [960, 560, 140], [1210, 536, 140], [1450, 556, 142], [1680, 620, 160],
+  [190, 720, 180], [590, 700, 176], [930, 720, 180], [1380, 730, 180], [1660, 716, 170],
+  [150, 936, 210], [430, 900, 200], [720, 884, 206], [1056, 1056, 200], [358, 1062, 164], [564, 1062, 164], [848, 1062, 200], [1412, 1062, 200], [1600, 1056, 204]];
+
+// ---------- an album of cards from somewhere else ----------
+// As well as its own animals the page can keep an album. Its cards come out of packets, and a packet comes every
+// so many stars, just as an egg does. What the cards are is not in this file: it is in a list on the house's own
+// server (album: {list: /local/sam-album.json}). If the list says where the pictures are, each one is shown straight
+// from the website it belongs to, once the child has found it: whole, still, and with a credit. Nothing is copied or
+// kept, no request says where it came from, and a card whose picture won't come still works.
+//
+//   { "name": "Stamps", "first": 3, "pages": 5, "picture": "https://example.org/large/{000}.png", "small": "…", "credit": "…",
+//     "site": "https://example.org", "blank": "…", "kinds": { "Bird": "#4a90dc" }, "powers": [["Size", "#e5586b", "is very big"]],
+//     "even": "is good at a bit of everything", "small_one": [55, "is little and still learning"], "full": 150,
+//     "cards": [{ "no": 3, "n": "Kiwi", "k": ["Bird"], "r": 2, "p": [40], "f": 3, "say": "Keywee", "b": "can't fly" }] }
+//
+// first is the card in the very first packet. {000} is the card's number. f is the number of the first of its family.
+// b is something about it, to follow its name. Without one it is described by its highest power.
+const albums = new Map();
+function albumFrom(url, seed) {
+  const key = url + "|" + seed;
+  if (!albums.has(key)) {
+    const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); }).then((d) => {
+      const cards = (d.cards || []).filter((c) => c.no && c.n);
+      if (!cards.length) throw new Error("no cards in " + url);
+      for (const c of cards) { c.r = Math.min(4, Math.max(1, int(c.r, 1))); c.k = c.k || []; c.p = c.p || []; c.f = c.f || c.no; }
+      return { kinds: {}, powers: [], pages: 1, full: 100, ...d, cards, by: new Map(cards.map((c) => [c.no, c])), order: dealOrder(cards, seed, d.first) };
+    });
+    p.catch(() => albums.delete(key));
+    albums.set(key, p);
+  }
+  return albums.get(key);
+}
+// Which card is in which packet. Like the eggs, it is worked out from the child's name, so every screen agrees, and
+// nothing comes twice. Each sort is spread evenly over the album, so the luck never runs dry: there is a rare one or
+// better in every ten or so, and the legendary ones are far apart, with none in the first few packets.
+function dealOrder(cards, seed, first) {
+  const luck = (c, s = "") => chance(`${seed}/album/${s}${c.no}`), mix = (l) => [...l].sort((a, b) => luck(a) - luck(b)), of = (r) => mix(cards.filter((c) => c.r === r));
+  const at = new Map(), spread = (l, sway) => l.forEach((c, i) => at.set(c, (i + .5 + (luck(c, "at") - .5) * sway) / l.length));
+  const top = of(4), best = of(3), each = (top.length + best.length) / (top.length || 1);
+  top.forEach((c, i) => best.splice(Math.max(1, Math.floor((i + .5 + (luck(c, "of") - .5) * .6) * each)), 0, c));
+  spread(best, .5); spread(of(2), 1); spread(of(1), 1);
+  const out = [...cards].sort((a, b) => at.get(a) - at.get(b)), one = out.findIndex((c) => c.no === first);
+  return one > 0 ? [...out.splice(one, 1), ...out] : out;
+}
+// A card's picture. The page takes away one that won't load, and the frame behind it shows. later: not asked for yet.
+const photo = (al, c, big, later) => {
+  const src = al.picture && ((!big && al.small) || al.picture).replace(/\{(0*)\}/, (_, z) => String(c.no).padStart(z.length, "0"));
+  return `<span class="photo${src ? "" : " gone"}"><i>${NOPIC}${big ? `<small>${esc(al.blank || "This picture won't come just now")}</small>` : ""}</i>${src ? `<img alt="" referrerpolicy="no-referrer" decoding="async" draggable="false" ${later ? "data-" : ""}src="${esc(src)}">` : ""}</span>`;
+};
+const tint = (al, c) => al.kinds[c.k[0]] || "#6f8a80";
+const bestAt = (al, c) => {
+  if (c.b) return c.b;
+  const top = Math.max(...c.p), few = al.small_one;
+  return !c.p.length ? "" : c.p.length > 1 && top === Math.min(...c.p) ? al.even || "" : few && top < few[0] ? few[1] : (al.powers[c.p.indexOf(top)] || [])[2] || "";
+};
+const kindLine = (c) => (c.k.length ? `${/^[AEIOU]/.test(c.k[0]) ? "An" : "A"} ${c.k.join(" and ")} type.` : "");
+const readFound = (i) => { const f = fields(i.description); return { uid: i.uid, name: i.summary, no: int(f.no), n: int(f.n), found: f.found || "" }; };
+function foundCard(al, c, got, have) {
+  const fam = al.cards.filter((x) => x.f === c.f), best = bestAt(al, c), day = got.found && new Date(got.found + "T12:00");
+  return `<article class="acard found r${c.r}" style="--k:${tint(al, c)}"><div class="in">
+    <div class="ah"><b>${esc(c.n)}</b><em>No. ${c.no}</em></div><div class="pane">${photo(al, c, true)}</div>
+    <div class="meta"><span class="types">${c.k.map((k) => `<span style="background:${al.kinds[k] || "#6f8a80"}">${esc(k)}</span>`).join("")}</span><span class="rar" style="background:${RARITY[c.r].c}">${gems(c.r)}${RARITY[c.r].n}</span></div>
+    <div class="stats">${al.powers.map(([n, col], i) => `<div><span>${esc(n)}</span><span class="tr"><i style="width:${Math.min(100, c.p[i] / al.full * 100)}%;background:${col}"></i></span><span>${c.p[i]}</span></div>`).join("")}</div>
+    ${fam.length > 1 ? `<div class="fam"><span>Its family</span><div>${fam.map((x) => (x === c ? `<span class="self">${photo(al, x)}</span>` : have.has(x.no) ? `<button data-a="found:${x.no}" aria-label="${esc(x.n)}">${photo(al, x)}</button>` : `<button class="no" data-a="hunt:${x.no}" aria-label="Number ${x.no}, not found yet">?</button>`)).join("")}</div></div>` : ""}
+    <div class="lines"><p>${best ? `${esc(c.n)} ${esc(best)}. ` : ""}${day && !isNaN(day) ? `Found on ${day.toLocaleDateString("en-NZ", { day: "numeric", month: "long" })}.` : ""}</p>${al.picture && al.credit ? `<p class="cr">${esc(al.credit)}</p>` : ""}</div>
+  </div></article>`;
+}
 
 // ---------- what Home Assistant knows ----------
 class Store {
@@ -621,12 +1008,14 @@ class Store {
       earned: cfg.earned || `input_number.${p}_stars_earned`,
       goal: cfg.goal || `input_text.${p}_goal`,
       buddy: cfg.buddy || `input_text.${p}_buddy`,
+      garden: cfg.garden || `input_text.${p}_sanctuary`,
       theme: cfg.theme || "input_select.seasonal_theme",
       sun: "sun.sun",
     };
+    if (cfg.album) this.id.album = cfg.album.entity || `todo.${p}_album`;
     this.script = (cfg.script || `${p}_stars`).replace(/^script\./, "");
     this.order = hatchOrder(cfg.seed || p);
-    this.jobs = []; this.rewards = []; this.log = []; this.animals = [];
+    this.jobs = []; this.rewards = []; this.log = []; this.animals = []; this.album = [];
     this.got = {};
     this.subs = {};
     this.kept = {};
@@ -635,7 +1024,7 @@ class Store {
     const old = this.h;
     this.h = h;
     if (this.live) this.listen();
-    for (const k of ["stars", "earned", "goal", "buddy", "theme", "sun"]) {
+    for (const k of ["stars", "earned", "goal", "buddy", "garden", "theme", "sun"]) {
       if (!old || old.states[this.id[k]] !== h.states[this.id[k]]) return this.changed();
     }
   }
@@ -648,7 +1037,7 @@ class Store {
   // To-do lists push their items; this is quicker than asking again after each change.
   // While Home Assistant restarts they are unavailable and stop pushing, so start again after that.
   listen() {
-    const read = { jobs: readJob, rewards: readReward, log: readLog, animals: readAnimal };
+    const read = { jobs: readJob, rewards: readReward, log: readLog, animals: readAnimal, ...(this.id.album ? { album: readFound } : {}) };
     for (const k in read) {
       const s = this.h.states[this.id[k]];
       if (!s || s.state === "unavailable") { if (this.subs[k]) this.leave(k); continue; }
@@ -658,7 +1047,7 @@ class Store {
         this[k] = (m.items || []).map(read[k]);
         this.got[k] = true;
         if (k === "log") this.log.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-        if (k === "animals") this.animals.sort((a, b) => a.n - b.n);
+        if (k === "animals" || k === "album") this[k].sort((a, b) => a.n - b.n);
         this.changed(k, before);
       }, { type: "todo/item/subscribe", entity_id: this.id[k] }).catch((e) => { delete this.subs[k]; console.warn("animal-stars", this.id[k], e); });
     }
@@ -688,6 +1077,34 @@ class Store {
   get presents() { return this.log.filter((l) => l.state === "wrapped"); }
   get tickets() { return this.log.filter((l) => l.state === "ticket"); }
   get promised() { return this.log.reduce((n, l) => n + (l.state === "ask" ? l.stars : 0), 0); }
+  // Battles for today: a few to start with and more for each job done. They don't add up from day to day.
+  get battles() {
+    const t = isoDay(), c = this.cfg, did = Object.values(this.todays()).filter((l) => l.state === "done").length;
+    const used = this.animals.reduce((n, a) => n + (a.played.day === t ? a.played.n : 0), 0);
+    return { used, left: Math.max(0, c.battles_free + did * c.battles_per_job - used) };
+  }
+  // A medal for each kind that has been beaten. All five make a cup, and then a new set begins.
+  get medals() {
+    const n = Object.fromEntries(Object.keys(KINDS).map((k) => [k, this.animals.reduce((s, a) => s + (a.beat[k] || 0), 0)]));
+    return { n, cups: Math.min(...Object.values(n)), wins: Object.values(n).reduce((x, y) => x + y, 0) };
+  }
+  // Who would like what today: one meal, one wash and one brush of the teeth, shared out among the animals.
+  // It is worked out from the date, so every screen agrees and nothing has to run at midnight. An animal
+  // that hatched today joins in from tomorrow, so that a new one never moves a wish that was already there.
+  get wishes() {
+    const t = isoDay(), old = this.animals.filter((a) => a.hatched < t), all = old.length ? old : this.animals.slice(0, 1);
+    const draw = all.map((a) => ({ a, k: chance(t + "/" + a.id + a.look) })).sort((x, y) => x.k - y.k);
+    return draw.length ? WISHES.map((op, i) => { const { a } = draw[i % draw.length]; return { op, a, done: a.care.day === t && a.care.did.includes(op) }; }) : [];
+  }
+  // The child's own jobs that are the same thing: how many there are today, and whether one is done.
+  own(op) { const l = OWN[op].split(" "), j = this.jobsToday().filter((x) => l.includes(x.icon.replace(/\ufe0f/g, ""))); return { any: j.length, done: j.some((x) => x.log && x.log.state === "done") }; }
+  // Hearts from looking after them turn into things for the sanctuary, one for every so many.
+  get hearts() { return this.animals.reduce((n, a) => n + a.hearts, 0); }
+  get planted() { return this.val("garden").split(",").map((x) => x.split(":")).filter(([k, i]) => THINGS[k] && PLOTS[i]).map(([k, i]) => ({ k, i: +i })); }
+  get garden() {
+    const every = this.cfg.gift_every, had = this.planted.length, over = Math.max(0, this.hearts - had * every), full = had >= Object.keys(THINGS).length;
+    return { every, full, gifts: full || !this.h.states[this.id.garden] ? 0 : Math.floor(over / every), over };
+  }
   week() {
     const out = [];
     for (let i = 6; i >= 0; i--) {
@@ -704,6 +1121,13 @@ class Store {
     const from = n === 1 ? 0 : first + (n - 2) * every, to = first + (n - 1) * every;
     const next = this.order.find((o) => !this.animals.some((a) => a.id === o.a.id && a.look === o.look)) || this.order[this.order.length - 1];
     return { n, next, left: Math.max(0, to - this.earned), part: Math.max(0, Math.min(1, (this.earned - from) / (to - from))), ready: this.earned >= to };
+  }
+
+  // The next packet for the album, counted the same way. al is the album's list.
+  pack(al) {
+    const { first, every } = this.cfg.album, n = this.album.length + 1, to = first + (n - 1) * every, from = n === 1 ? 0 : to - every, had = new Set(this.album.map((a) => a.no));
+    const next = al.order.find((c) => !had.has(c.no)) || null, waiting = next ? Math.max(0, Math.min(al.cards.length, Math.floor((this.earned - first) / every) + 1) - this.album.length) : 0;
+    return { n, next, waiting, ready: waiting > 0, left: Math.max(0, to - this.earned), part: next ? Math.max(0, Math.min(1, (this.earned - from) / (to - from))) : 1 };
   }
 
   async ask(op, data = {}) {
@@ -756,7 +1180,7 @@ const sound = {
   // When a noise asked for now can start. A speaker that has only just woken up swallows the first moment.
   soon(c) { return Math.max(c.currentTime + .02, .3); },
   // Anything said waits until this many seconds have gone by, so the words aren't lost under a noise.
-  busy(s) { this.until = performance.now() + s * 1000; },
+  busy(s) { this.until = Math.max(this.until, performance.now() + s * 1000); },
   note(f, at = 0, len = .18, o = {}) {
     const c = this.ctx(); if (!c) return;
     const t = this.soon(c) + at, g = c.createGain(), w = c.createOscillator();
@@ -782,6 +1206,31 @@ const sound = {
   rip() { for (let i = 0; i < 7; i++) this.hiss(i * .035, .06, 1900 + i * 240, .42); },
   no() { this.note(494, 0, .16, { to: 415, vol: .4 }); this.note(415, .14, .26, { to: 311, vol: .4 }); },
   rumble() { this.note(82, 0, .9, { to: 44, type: "sawtooth", vol: .3 }); this.hiss(0, .9, 420, .8); this.hiss(.05, .5, 900, .35); },
+  // for battles
+  whoosh() { this.hiss(0, .2, 800, .5); this.hiss(.07, .22, 1800, .4); this.note(300, 0, .24, { to: 900, type: "sine", vol: .12 }); },
+  thump() { this.note(620, 0, .24, { to: 150, vol: .55 }); this.note(170, 0, .2, { to: 58, type: "sine", vol: .15 }); this.hiss(0, .1, 1100, .7); this.busy(.12); },
+  boing() { this.note(300, 0, .17, { to: 680, vol: .5 }); this.note(680, .14, .36, { to: 260, vol: .5 }); this.busy(.25); },
+  trick() { [988, 1319, 1175, 1568, 1976].forEach((f, i) => this.note(f, i * .055, .13, { type: "sine", vol: .2 })); },
+  nap() { [523, 440, 392, 330].forEach((f, i) => this.note(f, i * .2, .42, { type: "sine", vol: .26 })); },
+  // for looking after the animals
+  munch() { [0, .1, .21].forEach((t, i) => { this.hiss(t, .075, 1500 + i * 300, .8); this.note(260 - i * 20, t, .07, { to: 140, vol: .3 }); }); this.busy(.3); },
+  scrub(i = 0) { this.hiss(0, .13, i % 2 ? 2300 : 3000, .27); },
+  spray() { this.hiss(0, .42, 2600, .24); this.hiss(.1, .4, 3800, .16); },
+  giggle(i = 0) { [0, .09, .18].forEach((t, n) => this.note(1150 + (i % 3) * 130 - n * 70, t, .075, { to: 1500 - n * 60, type: "sine", vol: .26 })); },
+  bubble() { this.note(520, 0, .08, { to: 1250, type: "sine", vol: .3 }); },
+  swish() { this.hiss(0, .3, 1100, .6); this.hiss(.24, .3, 1500, .6); this.hiss(.5, .34, 1200, .6); [0, .16, .33, .52].forEach((t, i) => this.note(360 + i * 60, t, .1, { to: 620, type: "sine", vol: .2 })); this.busy(.8); },
+  heart() { this.note(784, 0, .16, { vol: .26 }); this.note(1175, .12, .34, { vol: .26 }); this.note(2349, .14, .3, { type: "sine", vol: .1 }); this.busy(.4); },
+  plop() { this.note(240, 0, .16, { to: 700, type: "sine", vol: .4 }); this.hiss(.02, .09, 900, .5); [784, 988, 1175].forEach((f, i) => this.note(f, .16 + i * .07, .2, { vol: .22 })); this.busy(.45); },
+  // and for the things that grow in the sanctuary
+  rustle() { [0, .11, .25, .34].forEach((t, i) => this.hiss(t, .13, 3400 + (i % 2) * 1200, .4)); },
+  chime() { [1319, 1760, 2093].forEach((f, i) => this.note(f, i * .11, .5, { type: "sine", vol: .22 })); },
+  splash() { this.hiss(0, .32, 1300, .6); this.note(420, 0, .16, { to: 170, vol: .3 }); [.18, .28, .4].forEach((t, i) => this.note(420 + i * 130, t, .09, { to: 900 + i * 160, type: "sine", vol: .24 })); },
+  peep() { [0, .13, .32].forEach((t, i) => this.note(2300, t, i === 2 ? .14 : .08, { to: 3000, type: "sine", vol: .2 })); },
+  knock() { [0, .17, .42].forEach((t) => { this.note(460, t, .07, { to: 210, vol: .5 }); this.hiss(t, .03, 1400, .6); }); },
+  squelch() { this.note(180, 0, .2, { to: 420, vol: .4 }); this.hiss(0, .22, 620, .9); this.note(420, .22, .12, { to: 200, vol: .35 }); },
+  buzz() { [[330, 0], [337, 0], [372, .3], [381, .3]].forEach(([f, t]) => this.note(f, t, .36, { type: "sawtooth", vol: .2 })); },
+  creak() { this.note(330, 0, .32, { to: 470, type: "sawtooth", vol: .24 }); this.note(470, .42, .34, { to: 310, type: "sawtooth", vol: .24 }); },
+  whirl() { [0, .22, .44, .66].forEach((t, i) => this.hiss(t, .24, 700 + i * 160, .6)); this.note(300, 0, .8, { to: 620, type: "sine", vol: .12 }); },
 };
 const calm = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -792,26 +1241,26 @@ const pop = (el) => move(el, [{ transform: "scale(.6)", opacity: 0 }, { transfor
 const shake = (el) => move(el, [0, -9, 9, -6, 6, 0].map((x) => ({ transform: `translateX(${x}px)` })), 340);
 
 // Sparkles are drawn in a layer that sits over the page, or over the dialog that is open.
-const PARTY = ["#ffc928", "#ff7a59", "#4fb3d9", "#6cc24a", "#b48cf2", "#ff8fb8"];
-function burst(layer, x, y, n = 26, reach = 1) {
+const PARTY = ["#ffc928", "#ff7a59", "#4fb3d9", "#6cc24a", "#b48cf2", "#ff8fb8"], SPARKS = ["#fff", "#c9b2ff", "#8a63e0", "#fff3b0", "#c9b2ff", "#fff"];
+function burst(layer, x, y, n = 26, reach = 1, colours = PARTY) {
   if (calm()) return;
   for (let i = 0; i < n; i++) {
-    const d = document.createElement("i"); d.className = "cf"; d.style.cssText = `left:${x}px;top:${y}px;background:${PARTY[i % 6]};${i % 3 ? "" : "border-radius:50%;"}`;
+    const d = document.createElement("i"); d.className = "cf"; d.style.cssText = `left:${x}px;top:${y}px;background:${colours[i % 6]};${i % 3 ? "" : "border-radius:50%;"}`;
     layer.append(d);
     const a = (i / n) * Math.PI * 2 + Math.random() * .5, v = (90 + Math.random() * 190) * reach, dx = Math.cos(a) * v, dy = Math.sin(a) * v - 110 * reach, r = Math.random() * 720 - 360;
     d.animate([{ transform: "translate(-50%,-50%) scale(.4)" }, { transform: `translate(${dx}px,${dy}px) rotate(${r / 2}deg)`, offset: .4, easing: "cubic-bezier(.4,0,.9,.6)" }, { transform: `translate(${dx * 1.25}px,${dy + 380 * reach}px) rotate(${r}deg)`, opacity: 0 }],
       { duration: 1200 + Math.random() * 500, easing: "cubic-bezier(.1,.7,.3,1)" }).onfinish = () => d.remove();
   }
 }
-// Stars fly from one thing to another. Resolves when the first lands; each landing calls land(i).
-function flyStars(layer, from, to, n, land) {
+// Stars, or hearts, fly from one thing to another. Resolves when the first lands; each landing calls land(i).
+function flyStars(layer, from, to, n, land, what = STAR) {
   const k = Math.min(Math.max(1, n), 6);
   if (calm() || !from || !to) { if (land) land(0, k); return Promise.resolve(); }
   const L = layer.getBoundingClientRect(), A = from.getBoundingClientRect(), B = to.getBoundingClientRect();
   const x0 = A.left + A.width / 2 - L.left, y0 = A.top + A.height / 2 - L.top, x1 = B.left + B.width / 2 - L.left, y1 = B.top + B.height / 2 - L.top;
   return new Promise((done) => {
     for (let i = 0; i < k; i++) {
-      const s = document.createElement("i"); s.className = "fly"; s.innerHTML = STAR; s.style.cssText = `left:${x0}px;top:${y0}px`;
+      const s = document.createElement("i"); s.className = "fly"; s.innerHTML = what; s.style.cssText = `left:${x0}px;top:${y0}px`;
       layer.append(s);
       const mx = (x1 - x0) * .35 + (Math.random() * 160 - 80), my = Math.min(0, y1 - y0) * .35 - 70 - Math.random() * 60;
       s.animate([{ transform: "translate(-50%,-50%) scale(.3)" }, { transform: `translate(calc(-50% + ${mx}px),calc(-50% + ${my}px)) scale(1.25) rotate(120deg)`, offset: .42, easing: "ease-in" }, { transform: `translate(calc(-50% + ${x1 - x0}px),calc(-50% + ${y1 - y0}px)) scale(.7) rotate(360deg)` }],
@@ -898,18 +1347,25 @@ Object.assign(sound, {
 // ---------- reading aloud ----------
 // With a voice (voice: tts.piper, or another of Home Assistant's speech engines) the house does the talking.
 // Every screen then sounds the same, a wall panel with no voice of its own can speak, and an engine that
-// runs at home keeps every word at home. Without one, the screen's own voice is used if it has one.
+// runs at home keeps every word at home. Without one, the screen's own voice is used if it has one. With one,
+// it never is: when the house can't talk for a moment, no words are better than a second, stranger voice.
 
 // Names these voices get wrong, spelt the way they sound.
-const SOUNDS_LIKE = { "pūkeko": "pookeckaw", "tūī": "tooey", "kākāpō": "kahkahpaw", "pouākai": "poe-ahkai", ruru: "roo-roo", hoiho: "hoyhaw", kea: "keyah", tuatara: "too-a-tara" };
+const SOUNDS_LIKE = { "pūkeko": "pookeckaw", "tūī": "tooey", "kākāpō": "kahkahpaw", "pouākai": "poe-ahkai", ruru: "roo-roo", hoiho: "hoyhaw", kea: "keyah", tuatara: "too-a-tara",
+  "kōwhai": "korfye", "pōhutukawa": "pawhootookahwah", ponga: "pongha", therizinosaurus: "therrizinosaurus",
+  sanctuary: "sankchewery", live: "liv", rexy: "Rexxy", inky: "Inkky", rosie: "Rozy" };
 const aloud = (text) => text.replace(/\p{Extended_Pictographic}|\ufe0f/gu, "").replace(/\p{L}+/gu, (w) => SOUNDS_LIKE[w.toLowerCase()] || w).trim();
 
 const talk = {
-  engine: "", hass: null, turn: 0, now: null, kept: new Map(),
-  stop() {
+  engine: "", hass: null, turn: 0, on: [], kept: new Map(),
+  get ends() { return Math.max(0, ...this.on.map((x) => x.to)); },
+  get busy() { return this.ends > performance.now() || !!(window.speechSynthesis && window.speechSynthesis.speaking); },
+  // With polite, a line that has begun may finish, unless there is a lot of it left.
+  stop(polite) {
+    const own = window.speechSynthesis, now = performance.now();
     this.turn++; clearTimeout(this.later);
-    if (this.now) { this.now.stop(); this.now = null; }
-    if (window.speechSynthesis) speechSynthesis.cancel();
+    this.on = this.on.filter((x) => { if (polite && x.at < now && x.to < now + 2600) return x.to > now; x.s.stop(); return false; });
+    if (own && (!polite || own.pending)) own.cancel();
   },
   // The sound of a line. The last few are kept, and Home Assistant keeps those that are likely to come up again.
   line(text, c) {
@@ -922,31 +1378,47 @@ const talk = {
     }
     return p;
   },
-  own(text, v) {
-    const s = window.speechSynthesis; if (!s) return;
-    const all = s.getVoices(), voice = ["en-NZ", "en-AU", "en-GB", "en"].map((l) => all.find((x) => x.lang.replace("_", "-").startsWith(l))).find(Boolean); if (!voice) return;
+  // Has a line made before it is needed, so that it can be said on the dot.
+  ahead(text) { const c = this.engine && this.hass && sound.ctx(); if (c) this.line(aloud(text), c).catch(() => {}); },
+  // The nicest voice this screen has of its own: some browsers also offer voices that send the words away to be
+  // read, and those are never used. One that sounds like a person comes first, then one from near home.
+  // The robots and joke voices that come with phones and laptops are only used if there is nothing else.
+  best(all) {
+    const points = (x) => (/natural|neural|premium|enhanced|siri/i.test(x.name + x.voiceURI) ? 50 : 0) + (/karen|matilda|catherine|serena|kate|martha|stephanie|molly|natasha|libby|sonia|samantha|ava|allison|moira|tessa|uk english female/i.test(x.name) ? 25 : 0)
+      + (/desktop|compact|espeak|eloquence/i.test(x.name + x.voiceURI) ? -60 : 0) + (/eddy|flo\b|grand(ma|pa)|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|fred|good news|jester|junior|kathy|organ|superstar|ralph|trinoids|whisper|wobble|zarvox/i.test(x.name) ? -200 : 0)
+      + ({ NZ: 20, AU: 16, GB: 14, IE: 8, ZA: 8 }[x.lang.slice(-2).toUpperCase()] || 4);
+    return all.filter((x) => x.localService !== false && /^en\b/i.test(x.lang.replace("_", "-"))).sort((a, b) => points(b) - points(a))[0];
+  },
+  async own(text, v) {
+    const s = window.speechSynthesis, turn = this.turn; if (!s) return;
+    let all = s.getVoices(); // some browsers have the list ready only a moment after it is first asked for
+    if (!all.length) { await Promise.race([new Promise((r) => s.addEventListener("voiceschanged", r, { once: true })), wait(700)]); all = s.getVoices(); if (turn !== this.turn) return; }
+    const voice = this.best(all); if (!voice) return;
     const u = new SpeechSynthesisUtterance(text), ms = sound.until - performance.now();
-    u.voice = voice; u.lang = voice.lang; u.rate = .95; u.pitch = Math.min(2, 1.25 * Math.sqrt(v));
+    // Slow enough for small ears. A pitch far from the voice's own is what makes it sound like a robot, so it is hardly touched.
+    u.voice = voice; u.lang = voice.lang; u.rate = .78; u.pitch = 1.04 * v ** .08;
     if (ms < 50) s.speak(u); else this.later = setTimeout(() => s.speak(u), Math.min(ms, 1000)); // an iPhone allows it for a second after a tap
   },
 };
 // Says a line, once any noise is over. A new line takes over from the last. who is the animal that is
-// speaking, so that small ones sound small and big ones sound big.
-async function say(text, who) {
-  talk.stop(); if (sound.quiet) return;
+// speaking: small ones sound a touch higher and big ones a touch lower, but never faster than a small child
+// can follow. Resolves once the line is on its way.
+async function say(text, who, polite) {
+  talk.stop(polite); if (sound.quiet) return;
   const turn = talk.turn, line = aloud(text), v = who ? who.v : 1;
   try {
     if (!talk.engine || !talk.hass) return talk.own(line, v);
     const c = sound.ctx(); if (!c) return;
     const b = await talk.line(line, c); if (turn !== talk.turn || sound.c !== c) return;
     const s = c.createBufferSource(), g = c.createGain();
-    s.buffer = b; s.playbackRate.value = v ** .35; g.gain.value = .6; s.connect(g).connect(sound.out);
-    s.start(Math.max(sound.soon(c), c.currentTime + (sound.until - performance.now()) / 1000 + .1)); talk.now = s;
-  } catch (e) { if (turn === talk.turn) talk.own(line, v); }
+    s.buffer = b; s.playbackRate.value = v ** .08; g.gain.value = .6; s.connect(g).connect(sound.out);
+    const now = performance.now(), go = Math.max(sound.soon(c), c.currentTime + (Math.max(sound.until, talk.ends) - now) / 1000 + .1);
+    const at = now + (go - c.currentTime) * 1000; s.start(go); talk.on.push({ s, at, to: at + b.duration / s.playbackRate.value * 1000 });
+  } catch (e) { /* the house can't talk just now */ }
 }
 
 // ---------- how it looks ----------
-const FONT = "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";
+const FONT = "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";
 // A font has to be registered with the page itself, a card's own styles can't do it.
 function loadFont() {
   if (window.__animalStarsFont || !document.fonts || !FONT.startsWith("d09G")) return;
@@ -1083,7 +1555,7 @@ svg{display:block}
 /* dialogs */
 dialog{border:0;padding:0;margin:auto;background:var(--card);color:var(--ink);border-radius:30px;width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;font-family:inherit;font-weight:500}
 dialog::backdrop{background:rgba(16,34,42,.6)}
-dialog.big{width:min(1080px,calc(100vw - 24px))}
+dialog.sheet{width:min(1080px,calc(100vw - 24px))}
 dialog.clear{background:none;color:#fff;scrollbar-width:none;width:min(780px,calc(100vw - 16px));border-radius:0}
 dialog.clear .body{padding:14px 0 20px}
 .dlg{padding:24px 22px 22px;display:grid;gap:14px;justify-items:center;text-align:center;position:relative}
@@ -1117,7 +1589,7 @@ input[type=text]{font:inherit;font-size:20px;width:100%;min-height:54px;border-r
 .row{display:flex;gap:10px;align-items:center;width:100%}
 
 /* an animal's card */
-.acard{--k:#5cb84f;--k2:#e0f6d0;--k3:#2c7434;position:relative;width:min(380px,calc(100vw - 32px));border-radius:28px;padding:11px;background:var(--k);color:#21382f;text-align:left;margin:0 auto}
+.acard{--k:#5cb84f;--k2:#e0f6d0;--k3:#2c7434;position:relative;width:min(380px,calc(100vw - 38px));border-radius:28px;padding:11px;background:var(--k);color:#21382f;text-align:left;margin:0 auto}
 .acard.r4{background:linear-gradient(135deg,#ffe384,#f2b01e 30%,#fff2b8 48%,#eda510 66%,#ffd964)}
 .acard.r3{background:linear-gradient(135deg,var(--k),#dfe9ff 46%,var(--k) 60%)}
 .acard .in{background:#fffdf5;border-radius:19px;overflow:hidden}
@@ -1148,6 +1620,7 @@ input[type=text]{font:inherit;font-size:20px;width:100%;min-height:54px;border-r
 .back .ki{width:46%}
 .tray{width:min(430px,100%);margin:14px auto 0;display:grid;gap:10px}
 .tray .btns{margin:0}
+@media (max-width:899px){.duo{grid-template-columns:1fr 1fr}.duo .btn{font-size:18px;padding:8px 10px;gap:7px}.duo .btn+.btn svg{display:none}.duo .btn:first-child,.duo .btn:last-child:nth-child(even){grid-column:1/-1;font-size:21px}}
 dialog.clear .btn,dialog.clear .chip{color:var(--ink);background:var(--card)}
 dialog.clear .btn.go,dialog.clear .chip[aria-pressed=true]{color:var(--goi);background:var(--go)}
 .vault{padding:22px 18px 24px}
@@ -1173,7 +1646,7 @@ dialog.clear .btn.go,dialog.clear .chip[aria-pressed=true]{color:var(--goi);back
 
 /* PIN */
 .dots{display:flex;gap:14px;justify-content:center;height:26px;align-items:center}
-.dots i{width:20px;height:20px;border-radius:50%;border:3px solid var(--soft)}.dots i.f{background:var(--ink);border-color:var(--ink)}
+.dots i{width:20px;height:20px;border-radius:50%;border:3px solid var(--soft)}.dots i.f{background:var(--ink);border-color:var(--ink);margin:0}
 .keys{display:grid;grid-template-columns:repeat(3,84px);gap:12px;justify-content:center}
 .keys button{height:68px;border-radius:20px;background:var(--well);box-shadow:0 4px 0 var(--edge);font-size:30px;font-weight:600;display:grid;place-items:center;text-align:center}
 .keys button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--edge)}
@@ -1275,6 +1748,355 @@ dialog.clear .btn.go,dialog.clear .chip[aria-pressed=true]{color:var(--goi);back
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 
+// ---------- how battles look ----------
+// --u is the yardstick: the same share of the screen on a tall phone and on a wide wall panel.
+const BATTLE_STYLE = `
+/* the way in */
+.bout{display:flex;align-items:flex-end;justify-content:space-between;gap:6px;width:100%;height:92px;border-radius:24px;padding:0 14px;overflow:hidden;position:relative;background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow:0 5px 0 #d79a00;transition:transform .08s,box-shadow .08s;text-align:center}
+.bout[hidden]{display:none}
+.bout:active{transform:translateY(3px);box-shadow:0 2px 0 #d79a00}
+.bout .b0,.bout .b1{width:92px;flex:none;margin-bottom:-3px}.bout .b1{transform:scaleX(-1)}.bout .b1 .an{filter:brightness(0);opacity:.32}
+.bout .bw{align-self:center;display:grid;gap:6px;justify-items:center}.bout b{font-size:27px;font-weight:700;line-height:1}.bout small{font-size:16px;font-weight:600}
+.pips{display:flex;gap:5px}.pips i{width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 2px rgba(59,42,0,.25)}
+.bout.rest{background:var(--card);color:var(--ink);box-shadow:0 5px 0 var(--edge)}.bout.rest .b0 .eo{display:none}.bout.rest .b0 .ec{display:block}
+.zoo .bout{display:none}
+
+/* medals and rosettes */
+.medals{display:flex;gap:6px;align-items:center}
+.md{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--well);color:var(--soft);box-shadow:inset 0 0 0 2.5px var(--edge)}.md .ki{width:20px;height:20px;opacity:.55}
+.md.on{background:var(--k);color:#fff;box-shadow:inset 0 0 0 2.5px rgba(255,255,255,.65),0 2px 0 rgba(20,50,30,.25)}.md.on .ki{opacity:1}
+.cups{position:relative;width:36px;margin-left:4px}.cups .cup{width:100%}.cups:not(.on) .cup{filter:grayscale(1);opacity:.28}
+.cups b{position:absolute;right:-7px;bottom:-3px;min-width:20px;height:20px;border-radius:10px;background:#21382f;color:#fff;font-size:14px;display:grid;place-items:center;padding:0 5px}
+.rz{width:100%;overflow:visible}.win .rzp{position:absolute;left:9px;top:8px;width:56px;z-index:2}.mini .rzp{position:absolute;left:9px;top:9px;width:30px;z-index:1}.mini .front~.mi .rzp{top:34px}
+.mp{display:inline-grid;place-items:center;width:1.5em;height:1.5em;border-radius:.42em;color:#fff;flex:none}.mp .vi,.mp .ki{width:1.12em;height:1.12em}
+.spm{background:linear-gradient(135deg,#ffd75e,#f0a51c);color:#3b2a00}
+
+/* the place */
+dialog.arena{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border-radius:0;overflow:hidden;background:#5dbb63;--u:min(1vw,.5dvh);--hz:34%;--bh:21dvh;
+  --st:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--sb:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+dialog.arena>.body{height:100%}
+.ring{position:relative;height:100%;overflow:hidden;isolation:isolate;display:flex;flex-direction:column}
+.place{position:absolute;inset:0;z-index:-1;background:linear-gradient(var(--s1),var(--s2) var(--hz))}
+.far{position:absolute;left:0;width:100%;height:var(--bh);bottom:calc(100% - var(--hz) - 2px);overflow:visible}
+.land{position:absolute;left:0;right:0;top:var(--hz);bottom:0;background:linear-gradient(var(--g1),var(--g2))}
+.rim{position:absolute;left:0;width:100%;height:20px;bottom:calc(100% - 1px);color:var(--g1)}.turf{position:absolute;inset:0;width:100%;height:100%}
+.far.up{display:none}:host(.night) .far.up{display:block}:host(.night) .sun{display:none}
+.dusk{display:none}:host(.night) .dusk{display:block;position:absolute;inset:0;background:#16204a;opacity:.52}
+.arena .x{top:calc(12px + var(--st));right:calc(12px + var(--sr));box-shadow:0 3px 0 rgba(20,50,30,.2);background:var(--card)}
+
+/* an animal, its name plate and its thoughts */
+.fr{position:absolute;width:var(--w)}
+.fr .act{position:relative;z-index:1;transform-origin:50% 96%}.fr.foe .face{transform:scaleX(-1)}
+.fr.flys .face{transform:translateY(-11%)}.fr.foe.flys .face{transform:translateY(-11%) scaleX(-1)}
+.shade{position:absolute;left:8%;right:8%;bottom:-2%;height:12%;border-radius:50%;background:#000;opacity:.16}
+.nap .eo,.naps .eo{display:none}.nap .ec,.naps .ec{display:block}
+.nap .act{transform:translateY(3%) scale(1.05,.84);transition:transform .6s}
+.zz{position:absolute;left:62%;top:4%;z-index:2;font-weight:700;color:#fff;text-shadow:0 2px 0 rgba(20,40,60,.45)}.foe .zz{left:22%}
+.zz i{position:absolute;font-style:normal;font-size:calc(var(--w)*.15);animation:zz 2.4s ease-out 3 both}.zz i:nth-child(2){animation-delay:.6s}.zz i:nth-child(3){animation-delay:1.2s}
+@keyframes zz{0%{transform:translate(0,0) scale(.5);opacity:0}25%{opacity:1}100%{transform:translate(46px,-74px) scale(1.25);opacity:0}}
+.think{--t:calc(var(--w)*.31);position:absolute;z-index:3;bottom:calc(var(--hy) + var(--t)*.16);min-width:var(--t);height:var(--t);padding:0 6px;border-radius:calc(var(--t)*.36);background:#fff;color:#21382f;display:grid;place-items:center;font-size:calc(var(--t)*.5);box-shadow:0 4px 0 rgba(20,50,30,.18);transform-origin:50% 120%}
+.think[hidden]{display:none}.think b{font-weight:700;font-size:1.25em;line-height:1}.think .ic{width:1.4em;height:1.4em;color:#3fa653}
+.think:before,.think:after{content:"";position:absolute;border-radius:50%;background:#fff}
+.think:before{width:20%;height:20%;bottom:-17%}.think:after{width:11%;height:11%;bottom:-27%}
+.foe .think{right:calc(var(--hx) + 4%)}.foe .think:before{right:4%}.foe .think:after{right:-8%}
+.me .think{left:calc(var(--hx) + 4%)}.me .think:before{left:4%}.me .think:after{left:-8%}
+.plate{background:var(--card);color:var(--ink);border-radius:20px;padding:8px 13px 9px 9px;box-shadow:0 4px 0 rgba(20,50,30,.18);display:grid;gap:5px;z-index:2;max-width:100%}
+.pn{display:flex;gap:8px;align-items:center;min-width:0}.pn span:last-child{min-width:0}.pn b{display:block;font-size:19px;font-weight:700;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pn small{display:block;font-size:14px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hs{display:flex;gap:1px;color:#ee4058}.hs i{width:17px;height:17px;display:block}.hs i.off{color:var(--ink);opacity:.17}
+.bestat{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--soft);line-height:1}
+
+/* choosing */
+.pickv{padding:calc(12px + var(--st)) 10px calc(10px + var(--sb));gap:10px}
+.guest{position:relative;flex:1 1 44%;min-height:0;container-type:size}
+.guest .fr{--w:min(58cqw,72cqh);right:2cqw;bottom:5cqh}.guest .plate{position:absolute;left:0;top:0;max-width:calc(100% - 60px)}
+.guest .btn{position:absolute;z-index:3;left:0;bottom:6px;background:var(--card);padding:6px 14px;font-size:16.5px}
+.send{background:var(--card);border-radius:26px;padding:13px 12px 11px;box-shadow:0 5px 0 rgba(20,50,30,.2);display:flex;flex-direction:column;gap:10px;min-height:0;max-height:56%}
+.send header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}.send h2{font-size:23px;font-weight:700;line-height:1.1}.send>p{font-size:17px;color:var(--soft);line-height:1.3}
+.team{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:12px 9px;overflow:auto;overscroll-behavior:contain;padding:9px 2px 4px;margin:-7px -2px 0;scrollbar-width:thin}
+.pal{position:relative;border-radius:18px;background:var(--k);color:#21382f;padding:9px 7px 7px;text-align:center;display:grid;gap:3px;justify-items:center;box-shadow:0 4px 0 color-mix(in srgb,var(--k0) 45%,var(--k));transition:transform .08s}
+.pal:active{transform:scale(.96)}.pal .pp{width:86%}.pal b{font-size:17px;font-weight:600;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph{display:flex;align-items:center;gap:4px;font-size:16px;font-weight:600}.ph .kd{width:22px;height:22px;margin-right:4px}.ph .kd .ki{width:15px;height:15px}.ph>i{width:16px;color:#ee4058}
+.good{position:absolute;top:-8px;left:50%;transform:translateX(-50%);z-index:1;display:flex;align-items:center;gap:4px;background:#3fa653;color:#fff;border-radius:99px;font-size:13.5px;font-weight:600;padding:3px 9px;white-space:nowrap}
+.naps .pal{opacity:.62;cursor:default}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--well);border-radius:99px;padding:5px}
+.modes button{height:44px;border-radius:99px;font-size:17px;font-weight:600;color:var(--soft);display:flex;align-items:center;justify-content:center;gap:7px}.modes button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 2px 0 var(--edge)}
+
+/* the battle */
+.fightv{padding:var(--st) 10px calc(10px + var(--sb));gap:8px}
+.stage{position:relative;z-index:1;flex:1;min-height:0;container-type:size}
+.stage .fr.me{--w:min(56cqw,52cqh);left:0;bottom:max(84px,7cqh)}.stage .fr.foe{--w:min(46cqw,40cqh);right:1cqw;top:24cqh}
+.stage .plate{position:absolute}.stage .p1{left:0;top:12px;max-width:calc(100% - 62px)}.stage .p0{right:0;bottom:4px;max-width:50cqw}
+.glow{position:absolute;inset:0;opacity:0;pointer-events:none}
+.shout{position:absolute;left:50%;top:44%;z-index:4;opacity:0;font-size:clamp(34px,calc(var(--u)*13),130px);font-weight:700;line-height:1;color:#fff;white-space:nowrap;pointer-events:none;-webkit-text-stroke:.24em #21382f;paint-order:stroke fill}.shout.long{font-size:clamp(28px,calc(var(--u)*9.5),104px)}
+.pow{position:absolute}.pow svg{width:100%}.fleck{position:absolute}.fleck .ki{width:100%;height:auto}
+.tell{position:relative;z-index:1;align-self:center;min-height:42px;max-width:100%;display:grid;place-items:center;background:var(--card);color:var(--ink);border-radius:99px;padding:7px 20px;font-size:18px;font-weight:600;line-height:1.15;text-align:center;box-shadow:0 3px 0 rgba(20,50,30,.18);text-wrap:balance}
+.tell:empty{visibility:hidden}
+.decks{position:relative;z-index:1;display:grid;gap:10px;touch-action:none}
+.deck{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:9px;transition:opacity .15s}
+.mv{position:relative;border-radius:22px;background:var(--c);color:#fff;box-shadow:0 6px 0 var(--c2);padding:11px 6px 9px;min-height:122px;display:grid;gap:4px;justify-items:center;align-content:center;text-align:center;transition:transform .08s,box-shadow .08s,opacity .15s}
+.mv:active:not(:disabled){transform:translateY(4px);box-shadow:0 2px 0 var(--c2)}.mv:disabled{cursor:default}
+.mv>.vi,.mv>.ki{width:42px;height:42px}.nm{font-size:16.5px;font-weight:600;line-height:1.08;text-wrap:balance}
+.pw{display:flex;gap:1px}.pw svg{width:16px;height:16px}
+.bts{display:flex;align-items:center;gap:4px;background:rgba(255,255,255,.94);color:#21382f;border-radius:99px;font-size:13px;font-weight:600;padding:2px 4px 2px 9px;line-height:1}.bts .mp{font-size:14px;border-radius:99px}
+.mv.sp{grid-column:1/-1;min-height:54px;padding:6px 14px;display:flex;align-items:center;justify-content:center;gap:10px;background:rgba(255,255,255,.55);color:#3f5a4e;box-shadow:0 5px 0 rgba(20,50,30,.16)}.mv.sp>.ki{width:30px;height:30px}.mv.sp .nm{font-size:18px}
+.mv.sp .pw{display:none}.mv.sp .pips i{background:rgba(20,50,30,.18);box-shadow:none}.mv.sp .pips i.on{background:#ffb62e;box-shadow:0 0 0 2px #fff}
+.mv.sp.full{background:linear-gradient(#ffe07a,#ffb62e);color:#3b2a00;box-shadow:0 6px 0 #d08c00}.mv.sp.full .pips{display:none}.mv.sp.full .pw{display:flex;color:#d8342f}
+.deck.off .mv{opacity:.42}.deck.off .mv.mine{opacity:1}
+.deck .mv.mine{box-shadow:0 6px 0 var(--c2),0 0 0 4px #fff}
+.deck.set .mv{opacity:.3}.deck.set:after{content:"Ready!";position:absolute;inset:0;display:grid;place-items:center;font-size:34px;font-weight:700;color:#fff;-webkit-text-stroke:.22em #21382f;paint-order:stroke fill}
+.reminder{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:center;font-size:18px;font-weight:600}.reminder>span{display:flex;align-items:center;gap:7px}
+.result{background:var(--card);color:var(--ink);border-radius:26px;padding:16px 16px 18px;box-shadow:0 5px 0 rgba(20,50,30,.2);display:grid;grid-template-columns:auto 1fr;gap:12px 16px;align-items:center}
+.rzw{width:78px}.rtx{display:grid;gap:8px;min-width:0}.rtx:first-child{grid-column:1/-1;justify-items:center;text-align:center}.result h2{font-size:26px;font-weight:700;line-height:1.05}.result p{font-size:18px;line-height:1.25;color:var(--soft)}
+.result .btns{grid-column:1/-1;margin:0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:center}
+.ended .tell{display:none}
+
+/* two people on one phone: one at each end, and pictures only */
+@media (max-aspect-ratio:1/1){
+  .me .think{left:auto;right:calc(102% - var(--hx))}.me .think:before{left:auto;right:4%}.me .think:after{left:auto;right:-8%}
+  .fightv.duo .decks{display:contents}.duo .deck{grid-template-columns:repeat(4,1fr)}.duo .d1{order:-1;padding-top:62px}.duo .deck.d1.set:after{top:62px}
+  .duo .mv,.duo .mv.sp{grid-column:auto;min-height:92px;display:grid;padding:8px 4px}.duo .nm{display:none}.duo .mv.sp .ki{width:36px;height:36px}.duo .stage .p1{top:4px}
+  .duo .result{order:9}
+}
+@media (max-aspect-ratio:1/1) and (min-width:640px){.mv{min-height:170px}.mv>.vi{width:70px;height:70px}.nm{font-size:23px}.pw svg{width:24px;height:24px}.bts{font-size:18px}.bts .mp{font-size:19px}.tell{font-size:24px}.team{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.pn b{font-size:28px}.hs i{width:26px;height:26px}.send h2{font-size:32px}}
+
+/* anything wider than it is tall */
+@media (min-aspect-ratio:1/1){
+  dialog.arena{--u:min(1vw,1.78dvh);--hz:52%;--bh:36dvh}
+  .pickv{flex-direction:row-reverse;align-items:flex-end;padding:calc(var(--u)*1 + var(--st)) calc(var(--u)*1 + var(--sr)) calc(var(--u)*1 + var(--sb)) calc(var(--u)*1 + var(--sl));gap:calc(var(--u)*1.2)}
+  .guest{flex:1 1 38%;height:100%}.guest .fr{--w:min(82cqw,62cqh);right:9cqw;bottom:15cqh}
+  .guest .plate{left:auto;right:max(64px,calc(var(--u)*4));top:calc(var(--u)*.4);max-width:80%}.guest .btn{left:auto;right:calc(9cqw + min(82cqw,62cqh)/2);transform:translateX(50%);bottom:2cqh;font-size:max(15px,calc(var(--u)*1.15));padding:8px calc(var(--u)*1.6)}.guest .btn:active{transform:translate(50%,3px)}
+  .team{padding-top:calc(var(--u)*.7)}.send{flex:1 1 62%;max-height:100%;padding:calc(var(--u)*1.1);gap:calc(var(--u)*.8)}
+  .send h2{font-size:max(20px,calc(var(--u)*2))}
+  .team{grid-template-columns:repeat(auto-fill,max(104px,calc(var(--u)*13)));gap:max(8px,calc(var(--u)*.9))}.many .team{grid-template-columns:repeat(auto-fill,minmax(max(98px,calc(var(--u)*9.2)),1fr));gap:max(8px,calc(var(--u)*.7))}
+  .pal b{font-size:max(15px,calc(var(--u)*1.15))}.ph{font-size:max(15px,calc(var(--u)*1.1))}.ph>i{width:1em}.good{font-size:max(12.5px,calc(var(--u)*.9));top:calc(var(--u)*-.6)}.send>p{font-size:max(15px,calc(var(--u)*1.2))}
+  .md{width:max(28px,calc(var(--u)*2.2));height:max(28px,calc(var(--u)*2.2))}.md .ki{width:62%;height:62%}.cups{width:max(32px,calc(var(--u)*2.5))}
+  .modes{max-width:520px;width:100%;align-self:center}.modes button{height:max(40px,calc(var(--u)*2.7));font-size:max(16px,calc(var(--u)*1.1))}
+  .pn b{font-size:max(17px,calc(var(--u)*1.5))}.pn small{font-size:max(13px,calc(var(--u)*.95))}.pn .kd{width:max(28px,calc(var(--u)*2.2));height:max(28px,calc(var(--u)*2.2))}.pn .kd .ki{width:64%;height:64%}
+  .hs{gap:2px}.hs i{width:max(16px,calc(var(--u)*1.6));height:max(16px,calc(var(--u)*1.6))}.bestat{font-size:max(13px,calc(var(--u)*.95))}
+  .plate{border-radius:max(16px,calc(var(--u)*1.2));padding:max(7px,calc(var(--u)*.6)) max(12px,calc(var(--u)*.9))}
+  .fightv{padding:var(--st) calc(var(--u)*1.2 + var(--sr)) calc(var(--u)*1.2 + var(--sb)) calc(var(--u)*1.2 + var(--sl));gap:calc(var(--u)*.7)}
+  .stage .fr.me{--w:min(32cqw,72cqh);left:15cqw;bottom:5cqh}.stage .fr.foe{--w:min(32cqw,72cqh);right:15cqw;top:auto;bottom:5cqh}
+  .stage .p0{left:0;right:auto;top:calc(var(--u)*1);bottom:auto;max-width:34cqw}.stage .p1{left:auto;right:max(58px,calc(var(--u)*3.4));top:calc(var(--u)*1)}
+  .shout{top:36%;font-size:clamp(34px,calc(var(--u)*7),150px)}.shout.long{font-size:clamp(28px,calc(var(--u)*5.4),120px)}
+  .tell{font-size:max(16px,calc(var(--u)*1.5));min-height:0;padding:max(5px,calc(var(--u)*.45)) max(18px,calc(var(--u)*1.6))}
+  .decks{display:flex;justify-content:center;gap:calc(var(--u)*3)}
+  .deck{grid-template-columns:repeat(4,1fr);gap:max(8px,calc(var(--u)*.8));width:min(100%,calc(var(--u)*76))}.duo .deck{flex:1;width:auto}
+  .mv{min-height:calc(var(--u)*9.8);padding:calc(var(--u)*.6) calc(var(--u)*.5);gap:calc(var(--u)*.3);border-radius:max(16px,calc(var(--u)*1.4))}
+  .mv>.vi,.mv>.ki,.mv.sp>.ki{width:calc(var(--u)*3.9);height:calc(var(--u)*3.9)}.nm,.mv.sp .nm{font-size:max(14px,calc(var(--u)*1.3))}
+  .pw svg{width:max(13px,calc(var(--u)*1.25));height:max(13px,calc(var(--u)*1.25))}.bts{font-size:max(12px,calc(var(--u)*.85))}.bts .mp{font-size:max(12px,calc(var(--u)*.95))}
+  .mv.sp{grid-column:auto;display:grid}.mv.sp .pips i{width:max(10px,calc(var(--u)*.9));height:max(10px,calc(var(--u)*.9))}
+  .duo .nm,.duo .mv.sp .nm{font-size:max(13px,calc(var(--u)*1.1))}
+  .deck.set:after{font-size:max(28px,calc(var(--u)*3))}
+  .result{grid-template-columns:auto 1fr auto;padding:calc(var(--u)*1.1) calc(var(--u)*1.8);gap:calc(var(--u)*2);width:min(100%,calc(var(--u)*76))}.result .btns{grid-column:auto;grid-template-columns:1fr;min-width:max(190px,calc(var(--u)*15));gap:max(8px,calc(var(--u)*.7))}.rtx:first-child{grid-column:auto;justify-items:start;text-align:left}.result:not(:has(.rzw)){grid-template-columns:1fr auto}
+  .rzw{width:calc(var(--u)*6.4)}.result h2{font-size:max(22px,calc(var(--u)*2.3))}.result p{font-size:max(16px,calc(var(--u)*1.3))}.result .btn{min-height:max(44px,calc(var(--u)*3.1));font-size:max(17px,calc(var(--u)*1.25))}
+  .reminder{justify-content:flex-start;font-size:max(15px,calc(var(--u)*1.2))}
+}
+/* a phone on its side */
+@media (min-aspect-ratio:1/1) and (max-height:480px){
+  .mv,.mv.sp{min-height:58px;grid-template-columns:auto 1fr;justify-items:start;text-align:left;padding:5px 8px;column-gap:7px;row-gap:1px}.mv>.vi,.mv>.ki,.mv.sp>.ki{grid-row:1/3;width:28px;height:28px}.bts{display:none}
+  .duo .nm{display:none}.duo .mv{justify-items:center;grid-template-columns:auto auto}.duo .mv>.vi,.duo .mv>.ki,.duo .mv.sp>.ki{grid-row:1}
+  .tell{position:absolute;left:50%;transform:translateX(-50%);bottom:80px;z-index:5}.send{gap:7px}.modes button{height:36px}
+  .guest .btn{min-height:36px}.stage .fr.me,.stage .fr.foe{bottom:12cqh}
+  .result{width:100%;padding:9px 14px 11px;gap:14px}.result .btns p{max-width:200px;text-align:center;font-size:15px}.reminder{gap:6px 14px}
+}
+@container (min-width:1560px){
+  .zoo{display:grid;grid-template-columns:minmax(0,1fr) 268px;gap:20px}.zoo .bout{display:flex;height:auto}.zoo:has(.bout[hidden]){display:block}.zoo .bout[hidden]{display:none}
+  .zoo .bout{padding:0 4px}.zoo .bout .b0,.zoo .bout .b1{width:112px}.zoo .bout .bw{position:absolute;left:0;right:0;top:15px;gap:7px}.zoo .bout b{font-size:29px}
+  .zoo:not(:has(.bout[hidden])) .shelf div{grid-template-columns:repeat(10,1fr)}.zoo:not(:has(.bout[hidden])) .shelf div button:nth-child(n+11){display:none}
+}
+`;
+
+// ---------- how the sanctuary looks ----------
+const HAVEN_STYLE = `
+/* the way in */
+.play{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:10px}.play[hidden]{display:none}.play:has([hidden]){grid-template-columns:1fr}
+.sanc{position:relative;display:block;width:100%;height:106px;border-radius:24px;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2) 60%);box-shadow:0 5px 0 var(--gr2);transition:transform .08s,box-shadow .08s;isolation:isolate}
+.sanc[hidden],.zoo .sanc{display:none}.sanc:active{transform:translateY(3px);box-shadow:0 2px 0 var(--gr2)}
+.sanc .sl{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.sanc .sn{position:absolute;left:10px;top:9px;background:var(--card);color:var(--ink);border-radius:99px;padding:4px 13px 5px;font-size:20px;font-weight:700;line-height:1.1;box-shadow:0 2px 0 rgba(20,50,30,.2)}
+.sanc .sp{position:absolute;bottom:4px;width:62px}.sanc .sp0{right:14px}.sanc .sp1{right:92px;width:54px;bottom:12px}.sanc .sp2{left:16px;width:50px;bottom:6px}
+.sanc .bb{position:absolute;right:-9px;top:-20px;width:28px;height:28px;border-radius:10px;background:#fff;display:grid;place-items:center;box-shadow:0 2px 0 rgba(20,50,30,.2)}.sanc .bb svg{width:21px;height:21px}.sanc .bb.ok{color:#ee4058}.sanc .sp2 .bb{right:-26px;top:-4px}
+.sanc:not([hidden])~.bout{height:106px;flex-direction:column;align-items:center;justify-content:flex-start;padding:12px 4px 0;gap:4px}
+.sanc:not([hidden])~.bout .b0{display:none}.sanc:not([hidden])~.bout .b1{width:70px;position:absolute;bottom:0;left:50%;margin-left:-35px}.sanc:not([hidden])~.bout .bw{align-self:auto;position:static}.sanc:not([hidden])~.bout b{font-size:21px}.sanc:not([hidden])~.bout small{font-size:13px}.sanc:not([hidden])~.bout .pips i{width:10px;height:10px}
+
+/* the land: as wide as a wall panel, and it slides sideways on a phone */
+.hv{position:relative;height:100%;overflow:hidden;isolation:isolate}
+.land-v{background:linear-gradient(var(--sky1),var(--sky2) 42%)}
+.pan{position:absolute;inset:0;overflow-x:auto;overflow-y:hidden;display:flex;align-items:flex-end;scrollbar-width:none;overscroll-behavior:contain}.pan::-webkit-scrollbar{display:none}
+.world{position:relative;flex:none;width:max(100vw,177.78vh);width:max(100vw,177.78dvh);aspect-ratio:16/9;container-type:inline-size}
+.ground{position:absolute;inset:0;width:100%;height:100%}
+:host(.night) .ground .day,:host(:not(.night)) .ground .night{display:none}:host(.night) .dim{opacity:.58}
+.pet,.thing,.plot,.want{position:absolute}
+.pet,.thing{pointer-events:none}.pet svg *,.thing svg *{pointer-events:auto}
+.pet{transform:translate(-50%,-95.6%)}.pet .an{transform-origin:50% 95%}.pet:not(.air):before{content:"";position:absolute;left:14%;right:14%;bottom:0;height:9%;border-radius:50%;background:#0b3b22;opacity:.17}.pet.wet:before{display:none}
+.pet.zzz .eo{display:none}.pet.zzz .ec{display:block}
+.thing{transform:translate(-50%,-92.5%)}.th{width:100%;overflow:visible;transform-origin:50% 92%}
+.th .sway,.th .sails,.th .bees,.th .peeper,.th .drop{transform-box:fill-box}.th .sway{transform-origin:50% 0}.th .sails{transform-origin:50% 50%}
+.glowy{opacity:0}:host(.night) .glowy{opacity:.42}:host(.night) .thing{filter:brightness(.78)}:host(.night) .thing.t-lights{filter:none}
+.shift{position:absolute;z-index:2100;transform:translate(-50%,-50%);background:var(--card);color:var(--ink);border-radius:99px;padding:.5cqw 1.1cqw;font-size:max(15px,1.25cqw);font-weight:600;box-shadow:0 3px 0 rgba(20,50,30,.25)}
+.plot{z-index:2050;transform:translate(-50%,-62%);aspect-ratio:1;border-radius:50%;display:grid;place-items:center}
+.plot i{width:62%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#fff6c2 0 34%,#ffd04a 36% 56%,rgba(255,224,110,.35) 58%);box-shadow:0 0 0 .3cqw rgba(255,255,255,.85);animation:glow 1.1s ease-in-out 8 alternate}
+@keyframes glow{to{transform:scale(1.14)}}
+.want{z-index:2000;width:5.4cqw;height:5.4cqw;transform:translate(-22%,-131%);border-radius:1.8cqw;background:#fff;display:grid;place-items:center;box-shadow:0 .25cqw 0 rgba(20,50,30,.2);transform-origin:20% 110%}
+.want svg{width:78%;height:78%}.want:before,.want:after{content:"";position:absolute;border-radius:50%;background:#fff}.want:before{width:22%;height:22%;left:2%;bottom:-17%}.want:after{width:13%;height:13%;left:-9%;bottom:-31%}
+.want:active{transform:translate(-22%,-127%) scale(.95)}
+.placing .want,.placing .shift{display:none}
+.hud{position:absolute;z-index:3000}
+.meter{left:calc(12px + var(--sl));top:calc(12px + var(--st));display:flex;align-items:center;gap:8px;background:var(--card);border-radius:99px;padding:6px 16px 6px 14px;box-shadow:0 4px 0 rgba(20,50,30,.18)}
+.meter .mh{display:flex;gap:3px;color:#ee4058}.meter .mh i{width:20px;height:20px;display:block}.meter .mh i.off{color:var(--ink);opacity:.16}.meter .gf{width:42px;margin:-8px -6px -4px 2px;overflow:visible;transform-origin:50% 90%}.meter:not(.full) .gf{filter:grayscale(.75);opacity:.55}
+.meter b{font-size:21px;font-weight:700}
+.meter.full{background:linear-gradient(#ffe07a,#ffc23f)}
+.asks{top:calc(76px + var(--st));left:50%;transform:translateX(-50%);display:flex;gap:10px}
+.ask{position:relative;width:76px;height:76px;border-radius:50%;background:var(--card);box-shadow:0 4px 0 rgba(20,50,30,.18);display:grid;place-items:center}.ask:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(20,50,30,.18)}
+.ask .an{width:52px}.ask .bb{position:absolute;right:-5px;bottom:-5px;width:36px;height:36px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 0 0 3px var(--card)}.ask .bb svg{width:25px;height:25px}
+.ask.ok{background:var(--done)}.ask.ok .bb{background:#ee4058;color:#fff}.ask.ok .bb svg{width:21px;height:21px}
+.help{right:calc(70px + var(--sr));top:calc(12px + var(--st));width:48px;height:48px;border-radius:50%;background:var(--card);color:var(--ink);box-shadow:0 3px 0 rgba(20,50,30,.2);font-size:27px;font-weight:700;display:grid;place-items:center}
+.send h2{display:flex;align-items:center;gap:10px}.help.in{flex:none;width:44px;height:44px;font-size:24px;background:var(--well);box-shadow:0 3px 0 var(--edge)}
+.haven .x{z-index:3001}
+.land-v .tell{position:absolute;z-index:3000;left:50%;bottom:calc(14px + var(--sb));transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);pointer-events:none;transition:opacity .4s}.land-v .tell.gone{opacity:0}
+.placing .tell{bottom:auto;top:calc(78px + var(--st))}
+
+/* close up */
+.care-v{touch-action:none;display:flex;flex-direction:column;padding:var(--st) calc(10px + var(--sr)) calc(12px + var(--sb)) calc(10px + var(--sl));gap:8px;user-select:none;-webkit-user-select:none}
+.care-v .plate{position:absolute;left:calc(12px + var(--sl));top:calc(12px + var(--st));max-width:calc(100% - 90px)}
+.care-v .ph{gap:5px}.care-v .ph i{width:18px;height:18px;color:#ee4058}
+.big{--w:min(82cqw,84cqh);left:50%;bottom:4cqh;transform:translateX(-50%)}
+.big .face{position:relative}.big.flys .face{transform:translateY(-3%)}.big .think{--t:calc(var(--w)*.25);left:calc(var(--hx) + 5%);right:auto}.big .think .food,.big .think .tl{width:1.7em;height:1.7em}.big .think:before{left:4%;right:auto}.big .think:after{left:-8%;right:auto}
+.big.left .think{left:auto;right:calc(102% - var(--hx))}.big.left .think:before{left:auto;right:4%}.big.left .think:after{left:auto;right:-8%}
+.over{position:absolute;inset:0;pointer-events:none}.over>i{position:absolute;transform:translate(-50%,-50%)}.over>i>svg{width:100%;height:auto}
+.mud{width:15%}.foam{width:19%}.tw{width:13%}
+.mirror{position:absolute;left:50%;top:78px;transform:translateX(-50%);width:min(96cqw,118cqh,560px);aspect-ratio:4/3;border-radius:12%/16%;background:#9adcf5;padding:2.2%;box-shadow:0 6px 0 #5fb7d8,0 14px 30px rgba(20,50,30,.18)}
+.mirror[hidden]{display:none}.glass{position:relative;width:100%;height:100%;border-radius:10.5%/14%;overflow:hidden}.glass>svg{width:100%;height:100%}
+.glass .bug{width:12.5%}.glass .foam{width:15%}.glass .tw{width:11%}
+.wave{position:absolute;left:-5%;right:-5%;top:100%;height:120%;background:linear-gradient(#bfeaf9,#58bfe6 30%);opacity:.75;border-radius:24% 24% 0 0/8% 8% 0 0}
+.op-teeth .big{--w:min(46cqw,34cqh);left:22%;bottom:2cqh}
+.bench{position:relative;z-index:2;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-height:124px;align-items:end;justify-items:center;max-width:680px;width:100%;margin:0 auto}
+.use{position:relative;width:100%;border-radius:24px;background:var(--c);color:#fff;box-shadow:0 6px 0 var(--c2);padding:8px 6px 9px;display:grid;justify-items:center;gap:2px;font-size:20px;font-weight:700;transition:transform .08s,box-shadow .08s}.use:active{transform:translateY(4px);box-shadow:0 2px 0 var(--c2)}
+.use .tl{width:min(76px,70%);height:auto}.use .bb{position:absolute;right:-5px;top:-9px;width:36px;height:36px;border-radius:50%;background:#fff;color:#ee4058;display:grid;place-items:center;box-shadow:0 2px 0 rgba(20,50,30,.2)}.use .bb svg{width:23px;height:23px}
+.fd,.grip{touch-action:none;width:100%;max-width:150px;aspect-ratio:1;border-radius:30%;background:rgba(255,255,255,.9);display:grid;place-items:center;box-shadow:0 5px 0 rgba(20,50,30,.18)}
+.fd .food{width:78%;height:78%;pointer-events:none}.fd.up{z-index:9}.grip{grid-column:2}.grip .tl{width:82%;height:82%;pointer-events:none}.grip.out .tl{opacity:.22}
+.fed{grid-column:1/-1;display:flex;gap:8px;justify-content:center;margin-bottom:-2px}.fed i{width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.65);box-shadow:inset 0 0 0 3px rgba(20,50,30,.16)}.fed i.on{background:#ffb62e;box-shadow:0 0 0 2px #fff}
+.wand{position:absolute;left:0;top:0;z-index:20;width:calc(var(--bw)*.24);pointer-events:none;opacity:0}.wand.on{opacity:1}.wand svg{width:100%;height:auto}
+.drip{position:absolute;width:9px;height:15px;border-radius:50% 50% 50% 50%/65% 65% 35% 35%;background:#7fd6f2;pointer-events:none;z-index:19}
+.crumb{position:absolute;width:11px;height:11px;border-radius:40%;pointer-events:none;z-index:19}
+
+/* a present */
+.picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%}
+.pk{background:#e4f5d8;color:#21382f;border-radius:22px;padding:8px 6px 10px;display:grid;justify-items:center;gap:4px;font-size:17px;font-weight:600;text-align:center;line-height:1.1;box-shadow:0 5px 0 #b7d9a3}.pk:active{transform:translateY(3px);box-shadow:0 2px 0 #b7d9a3}.pk .th{width:100%;height:auto}
+
+/* how to play */
+.tour{position:absolute;inset:0;z-index:4000;background:rgba(18,40,30,.55);display:grid;place-items:center;padding:calc(12px + var(--st)) 12px calc(12px + var(--sb));touch-action:auto}
+.tc{position:relative;width:min(100%,760px);max-height:100%;grid-template-columns:minmax(0,1fr);background:var(--card);color:var(--ink);border-radius:30px;padding:12px;display:grid;gap:12px;box-shadow:0 8px 0 rgba(10,30,20,.3)}
+.ts{position:relative;width:100%;aspect-ratio:16/9;border-radius:22px;overflow:hidden;background:linear-gradient(#8fdcf0,#ffe9b8 56%,#5dbb63 56%,#3e9a50);container-type:size}
+.ts>*{position:absolute}.ts .an,.ts .food,.ts .tl,.ts .th,.ts .hand{width:100%;height:auto;overflow:visible}.ts .hd{width:15%;z-index:9}
+.tc p{font-size:21px;font-weight:600;line-height:1.25;text-align:center;min-height:2.5em;display:grid;place-items:center;text-wrap:balance;padding:0 6px}
+.tn{display:flex;align-items:center;justify-content:space-between;gap:12px}.tn .dots{margin:0;gap:9px}.tn .dots i{width:13px;height:13px}
+.tn .btn{min-width:0;flex:0 1 96px;min-height:62px;font-size:30px;justify-content:center}.tn .btn.go{flex:0 1 190px}
+.tc>.x{top:-14px;right:-6px;z-index:2}
+
+@media (min-aspect-ratio:1/1){
+  .asks{top:calc(max(10px,var(--u)*.9) + var(--st));gap:calc(var(--u)*1.1)}
+  .ask{width:max(58px,calc(var(--u)*5.6));height:max(58px,calc(var(--u)*5.6))}.ask .an{width:68%}.ask .bb{width:46%;height:46%}.ask .bb svg,.ask.ok .bb svg{width:68%;height:68%}
+  .meter{padding:max(6px,calc(var(--u)*.5)) max(16px,calc(var(--u)*1.3))}.meter .mh i{width:max(20px,calc(var(--u)*1.75));height:max(20px,calc(var(--u)*1.75))}.meter .gf{width:max(42px,calc(var(--u)*3.2))}.meter b{font-size:max(20px,calc(var(--u)*1.7))}
+  .placing .tell{top:calc(14px + var(--st))}
+  .big{--w:min(46cqw,98cqh);bottom:3cqh}
+  .big .think,.big.left .think{--t:calc(var(--w)*.27);left:102%;right:auto;bottom:min(calc(var(--hy) - var(--t)*.7),calc(100% - var(--t)))}.big .think:before,.big.left .think:before{left:-15%;right:auto;bottom:16%}.big .think:after,.big.left .think:after{left:-28%;right:auto;bottom:9%}
+  .op-teeth .big{--w:min(31cqw,66cqh);left:19%}
+  .mirror{left:auto;right:7cqw;top:50%;transform:translateY(-46%);width:min(55cqw,122cqh)}
+  .bench{max-width:calc(var(--u)*58);gap:calc(var(--u)*1.2);min-height:calc(var(--u)*10.6)}
+  .use{grid-template-columns:auto auto;align-items:center;justify-content:center;gap:calc(var(--u)*1);font-size:max(20px,calc(var(--u)*2));border-radius:calc(var(--u)*1.8);padding:calc(var(--u)*.8)}.use .tl{width:calc(var(--u)*7);height:auto}.use .bb{width:calc(var(--u)*3);height:calc(var(--u)*3)}.use .bb svg{width:66%;height:66%}
+  .fd,.grip{width:calc(var(--u)*10);max-width:none}.fed i{width:max(16px,calc(var(--u)*1.3));height:max(16px,calc(var(--u)*1.3))}
+  .care-v .plate{padding:max(7px,calc(var(--u)*.6)) max(14px,calc(var(--u)*1.1))}
+  .tc{width:min(calc(var(--u)*62),calc((100dvh - 260px)*1.78));min-width:340px;padding:calc(var(--u)*1)}.tc p{font-size:max(18px,calc(var(--u)*1.7));min-height:1.4em}.tn .btn{min-height:max(48px,calc(var(--u)*3.8))}
+}
+@media (max-width:359px){.meter .mh{gap:1px}.meter .mh i{width:17px;height:17px}.meter .gf{width:34px}.meter{padding-left:11px;gap:6px}}
+/* a phone on its side */
+@media (min-aspect-ratio:1/1) and (max-height:480px){
+  .bench{min-height:74px}.fd,.grip{width:72px}.use{padding:5px;font-size:17px;gap:5px}.use .tl{width:42px}.big{--w:min(46cqw,104cqh)}
+  .asks{left:58%}.placing .tell{top:auto;bottom:calc(8px + var(--sb))}
+  .tc{grid-template-columns:min(54vw,calc((100dvh - 48px)*1.78)) minmax(0,1fr);width:min(100%,760px);align-items:center;gap:8px 14px}.tc .ts{grid-row:1/3}.tc p{margin-top:50px;font-size:17px;padding:0}.tc>.x{top:8px;right:8px}
+  .tn{flex-wrap:wrap}.tn .dots{order:3;flex:1 0 100%}.tn .btn,.tn .btn.go{flex:0 1 46%;font-size:24px}
+  .care-v .tell{position:absolute;bottom:92px}.care-v.op-teeth .tell{left:calc(12px + var(--sl));transform:none;bottom:12px;max-width:calc(50% - 62px);font-size:15px}.mirror{right:max(7cqw,66px)}
+  .fed{grid-column:auto;position:absolute;left:-30px;top:50%;transform:translateY(-50%);flex-direction:column;margin:0}
+}
+@container (min-width:760px){.play{max-width:640px;margin:0 auto;width:100%}}
+/* a tablet on its side: next to Jobs and Rewards, so the jobs stay in view */
+@container (min-width:940px) and (max-width:1559px){
+  .main:has(>.play:not([hidden])){grid-template-columns:1fr 1fr;align-items:center}.main:has(>.play:not([hidden]))>:not(.play):not(.tabs){grid-column:1/-1}.main>.play{order:1;max-width:none}.main>.tabs{order:0}.main>.tabs~*{order:2}.main>.under:not(.play){order:-1}
+}
+@container (min-width:1560px){
+  .play{display:none}
+  .zoo .sanc:not([hidden]){display:block}.zoo:has(>.sanc:not([hidden])){display:grid;grid-template-columns:500px minmax(0,1fr) 190px}.zoo:has(>.sanc:not([hidden])):has(>.bout[hidden]){grid-template-columns:500px minmax(0,1fr)}
+  .zoo .sanc,.zoo .sanc:not([hidden])~.bout{height:auto;min-height:140px}
+  .zoo .sanc .sn{font-size:28px;left:16px;top:14px;padding:6px 18px 8px}.zoo .sanc .sp{width:100px}.zoo .sanc .sp0{right:20px;bottom:8px}.zoo .sanc .sp1{right:140px;width:88px;bottom:20px}.zoo .sanc .sp2{left:150px;width:76px;bottom:8px}.zoo .sanc .bb{width:42px;height:42px;border-radius:15px;right:-16px;top:-32px}.zoo .sanc .bb svg{width:32px;height:32px}.zoo .sanc .sp2 .bb{right:-16px;top:-32px}
+  .zoo .sanc:not([hidden])~.bout{padding:15px 4px 0}.zoo .sanc:not([hidden])~.bout b{font-size:26px}.zoo .sanc:not([hidden])~.bout .b1{width:104px;margin-left:-52px}.zoo .sanc:not([hidden])~.bout .pips i{width:13px;height:13px}.zoo .sanc:not([hidden])~.bout small{font-size:15px}
+  .zoo:has(>.sanc:not([hidden])) .shelf div{grid-template-columns:repeat(5,1fr)}.zoo:has(>.sanc:not([hidden])) .shelf div button:nth-child(n+6){display:none}
+}
+`;
+
+const ALBUM_STYLE = `
+/* the album's tile on the page */
+.atile{position:relative;display:flex;align-items:center;gap:14px;width:100%;height:80px;border-radius:24px;padding:0 16px 0 14px;overflow:hidden;background:linear-gradient(100deg,#4767d8,#7458cf);color:#fff;box-shadow:0 5px 0 #38479e;text-align:left;transition:transform .08s,box-shadow .08s}
+.atile[hidden],.zoo .atile{display:none}.atile:active{transform:translateY(3px);box-shadow:0 2px 0 #38479e}
+.atile .dp{position:relative;width:50px;flex:none;align-self:flex-start;margin-top:9px;transform:rotate(-7deg)}.atile .dp .pkt{display:block;width:100%;overflow:visible}
+.atile .dt{flex:1;min-width:0;display:grid;gap:7px}.atile b{font-size:22px;font-weight:700;line-height:1}.atile small{font-size:16px;font-weight:600;line-height:1.1}
+.atile small .st{width:1.05em;height:1.05em;vertical-align:-.16em}
+.atile .bar{background:rgba(255,255,255,.28)}.atile .bar i{background:#ffd34d}
+.atile .dn{font-size:16px;font-weight:600;align-self:flex-start;margin-top:14px}
+.atile.hot{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow:0 5px 0 #d79a00}
+.atile .waitn{position:absolute;right:-13px;top:-3px;min-width:25px;height:25px;border-radius:13px;background:#e5484d;color:#fff;font-size:16px;font-weight:700;font-style:normal;display:grid;place-items:center;padding:0 5px;transform:rotate(7deg)}
+.play .atile{grid-column:1/-1}
+/* opening a packet */
+.packbox{display:block;margin:20px auto 18px;width:min(230px,52vw);transform-origin:50% 60%}.packbox .pkt{display:block;width:100%;overflow:visible}
+.unpack>.names{margin-top:6px}
+.found .in{padding-bottom:2px}.found .ah em{color:#5b7265}
+.pane{height:232px;margin:0 11px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 3px var(--k);padding:10px}
+.photo{position:relative;display:block;width:100%;height:100%}.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.photo i{display:none;position:absolute;inset:0;place-content:center;justify-items:center;gap:8px;font-style:normal;color:#8fa398;text-align:center}.photo.gone i{display:grid}.photo.gone img{display:none}
+.pane .photo:not(.here):not(.gone) i{display:grid;animation:late .3s 6s both}@keyframes late{from{opacity:0}}
+.photo .np{width:46%;max-width:62px;margin:auto}.photo small{font-size:16px;font-weight:600;color:#5b7265;line-height:1.2}
+.types{display:flex;gap:6px}.types span{color:#fff;border-radius:99px;padding:3px 11px;font-size:14.5px;font-weight:600}
+.found .stats div{grid-template-columns:66px 1fr 30px}
+.fam{padding:7px 15px 2px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600}.fam>div{display:flex;gap:7px;margin-left:auto}
+.fam button,.fam .self{width:54px;height:54px;border-radius:13px;background:#fff;box-shadow:inset 0 0 0 2px #dbe6d2;padding:5px;color:#7d9186;font-size:22px;font-weight:700;display:grid;place-items:center}.fam .self{box-shadow:inset 0 0 0 3px var(--k)}.fam .no{background:#eef3e8}
+.lines .cr{font-size:13px;color:#5b7265;line-height:1.25}
+.cover{position:absolute;inset:0;aspect-ratio:auto;z-index:2}.cover div .st{width:42%;height:auto}.flip.still{position:relative}
+/* the album itself */
+.next{display:flex;align-items:center;gap:16px;width:100%;margin-top:14px;border-radius:20px;padding:12px 18px;text-align:left;background:var(--well);color:var(--ink)}
+.next .pkt{width:52px;flex:none;overflow:visible;transform:rotate(-6deg)}.next span{flex:1;min-width:0;display:grid;gap:7px;font-size:18px;font-weight:600}.next b{font-size:22px;font-weight:700}.next small{font-size:16px;font-weight:500;color:var(--soft)}.next small .st{width:1.05em;height:1.05em;vertical-align:-.16em}
+button.next{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow:0 5px 0 #d79a00}button.next small{color:#5e4600}
+.kinds .gems{margin-right:2px}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:9px}
+.slot{position:relative;border-radius:16px;padding:20px 5px 6px;background:#fff;box-shadow:inset 0 0 0 3px var(--k),0 3px 0 var(--edge);color:#21382f;display:grid;gap:3px;text-align:center;min-width:0;transition:transform .08s}
+.slot:active{transform:scale(.97)}.slot .photo{height:78px}.slot b{font-size:15px;font-weight:600;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot>small{position:absolute;left:10px;top:6px;font-size:13px;font-weight:600;color:#5b7265}.slot>.gems{position:absolute;right:9px;top:9px;color:var(--rc)}.slot>.gems svg{width:9px;height:9px}
+.slot.no{background:var(--well);box-shadow:none;color:var(--soft);place-items:center;min-height:125px}.slot.no>small{color:inherit}.slot.no i{font-style:normal;font-size:30px;font-weight:700;opacity:.5}
+.slot.mark{box-shadow:inset 0 0 0 3px var(--k),0 0 0 5px #ffc928}
+.album .cr{font-size:14.5px;margin-top:18px}
+@media (min-width:760px){.slots{grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:11px}.slot .photo{height:94px}.slot.no{min-height:141px}.slot b{font-size:16px}}
+@media (max-width:899px),(max-height:619px){.unpack .fam,.unpack .lines{display:none}.unpack .stats{padding-bottom:16px}.unpack .pane{height:200px}}
+@media (min-aspect-ratio:1/1) and (max-height:480px){.packbox{width:min(150px,40vh);margin:12px auto}}
+@container (min-width:940px) and (max-width:1559px){
+  .play:has(>.atile:not([hidden])){grid-template-columns:minmax(0,1.9fr) minmax(0,1.25fr) minmax(0,1fr)}
+  .play .atile{grid-column:auto}.play>.bout{order:3}.play>.atile{order:2}
+}
+@container (min-width:1560px){
+  .zoo:has(>.atile:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) 230px}
+  .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])){grid-template-columns:420px minmax(0,1fr) 220px 176px;gap:18px}
+  .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])):has(>.bout[hidden]){grid-template-columns:420px minmax(0,1fr) 220px}
+  .zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])):has(>.bout:not([hidden])){grid-template-columns:minmax(0,1fr) 220px 220px}
+  .zoo:has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(4,1fr)}.zoo:has(>.atile:not([hidden])) .shelf div button:nth-child(n+5){display:none}
+  .zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(8,1fr)}.zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])) .shelf div button:nth-child(-n+8){display:grid}
+  .zoo .atile:not([hidden]){display:flex}
+}
+@container (min-width:940px){
+  .atile{height:auto;min-height:106px;flex-direction:column;align-items:stretch;gap:0;padding:11px 14px 12px}
+  .atile .dp{position:absolute;right:16px;top:12px;width:44px;margin:0;transform:rotate(8deg)}.atile .dt{flex:1;grid-template-rows:auto 1fr auto auto;gap:5px}.atile .dt b{padding-right:58px;font-size:21px}.atile .dn{order:-1;position:absolute;left:14px;top:37px;margin:0;font-size:15px}
+  .atile .bar{grid-row:3;margin-right:60px}.atile small{grid-row:4;font-size:15px}
+}
+@container (min-width:1560px){.atile{min-height:140px;padding:15px 18px 14px}.atile .dt b{font-size:27px;padding-right:0}.atile .dn{left:18px;top:47px;font-size:17px}.atile .dp{width:64px;right:18px;top:22px}.atile .bar{margin-right:78px}.atile small{font-size:16px}}
+`;
+
 // ---------- the page ----------
 const spot = (el) => { const r = el ? el.getBoundingClientRect() : null; return r && r.width ? { getBoundingClientRect: () => r } : null; };
 function go(path) {
@@ -1291,13 +2113,18 @@ class Page extends HTMLElement {
     const cfg = { ...c, prefix: c.prefix || slug(c.child) };
     cfg.egg_first = Math.max(1, int(c.egg_first, 5));
     cfg.egg_every = Math.max(1, int(c.egg_every, 20));
+    cfg.battles_free = Math.max(0, int(c.battles_free, 1));
+    cfg.battles_per_job = Math.max(0, int(c.battles_per_job, 1));
+    cfg.gift_every = Math.min(12, Math.max(1, int(c.gift_every, 6)));
+    // An album is a setting of its own: {list: where its cards are listed, first: stars for the first packet, every: for each one after}.
+    if (c.album && c.album.list) cfg.album = { ...c.album, first: Math.max(1, int(c.album.first, 15)), every: Math.max(1, int(c.album.every, 20)) }; else delete cfg.album;
     if (this.st) this.st.stop();
     this.cfg = cfg; talk.engine = c.voice || "";
     this.st = new Store(cfg, (k, before) => this.changed(k, before));
     this.busy = {};
     this.mine = new Set();
     this.hold = null;
-    this.build();
+    this.build(); this.loadAlbum();
     if (this.h) this.st.hass = this.h;
     if (this.isConnected) this.st.start();
   }
@@ -1324,7 +2151,7 @@ class Page extends HTMLElement {
     this.root = this.shadowRoot || this.attachShadow({ mode: "open" });
     this.stack = [];
     const n = esc(this.cfg.child);
-    this.root.innerHTML = `<style>${STYLE}</style>
+    this.root.innerHTML = `<style>${STYLE}${BATTLE_STYLE}${HAVEN_STYLE}${ALBUM_STYLE}</style>
     <div class="w">
       <section class="hero" aria-label="${n}'s stars">${SCENE()}${EDGE}
         <div class="crew"></div><div class="nest"></div><div class="gifts"></div>
@@ -1339,8 +2166,9 @@ class Page extends HTMLElement {
       </section>
       <div class="main" data-tab="jobs">
         <button class="goal under" data-a="goal"></button>
+        <div class="play under" hidden><button class="sanc" data-a="haven" hidden></button><button class="bout" data-a="battle" hidden></button><button class="atile" data-a="tile" hidden></button></div>
         <div class="tabs" role="tablist"></div>
-        <div class="left"><div class="jobs"></div><section class="shelf"></section></div>
+        <div class="left"><div class="jobs"></div><div class="zoo"><button class="sanc" data-a="haven" hidden></button><section class="shelf"></section><button class="atile" data-a="tile" hidden></button><button class="bout" data-a="battle" hidden></button></div></div>
         <div class="side"><div class="tix"></div><section class="shop"></section><section class="week"></section></div>
       </div>
     </div><div class="fx"></div>`;
@@ -1352,6 +2180,8 @@ class Page extends HTMLElement {
         const [a, ...rest] = b.dataset.a.split(":"), f = this["do_" + a];
         if (f) f.call(this, rest.join(":"), b, e);
       });
+      this.root.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && e.target.parentNode) e.target.parentNode.classList.add("gone"); }, true);
+      this.root.addEventListener("load", (e) => { if (e.target.tagName === "IMG" && e.target.parentNode) e.target.parentNode.classList.add("here"); }, true);
       this.root.addEventListener("pointerdown", () => { this.touched = sound.touched = Date.now(); sound.ctx(); }, { passive: true });
       // Enter, or Done on a screen keyboard, means "finished typing": on to the button the box belongs to.
       // The short wait is for the wall panel's own keyboard, which holds on to a box it has just typed in.
@@ -1380,7 +2210,7 @@ class Page extends HTMLElement {
     const hr = new Date().getHours();
     this.$(".crew").classList.toggle("asleep", st.night && (hr >= 20 || hr < 6));
     if (!st.ready) return;
-    this.drawCount(); this.drawGoal(); this.drawCrew(); this.drawNest(); this.drawBubble(); this.drawJobs(); this.drawShelf(); this.drawSide();
+    this.drawCount(); this.drawGoal(); this.drawCrew(); this.drawNest(); this.drawBubble(); this.drawJobs(); this.drawShelf(); this.drawBout(); this.drawTile(); this.drawSanc(); this.drawSide(); this.drawHaven();
     const n = st.waiting.length, b = this.$(".badge"); b.hidden = !n; b.textContent = n || "";
     this.put(".mute", ic(sound.off ? "mute" : "sound"));
     if (this.vault) this.drawVault();
@@ -1431,6 +2261,7 @@ class Page extends HTMLElement {
     if (!t) {
       if (st.presents.length) t = "Look, a present for you!";
       else if (e.ready) t = st.animals.length ? "The egg is wobbling. Tap it!" : "Your first egg is ready. Tap it!";
+      else if (this.al && st.got.album && st.pack(this.al).ready) t = `There's a ${this.al.name} packet to open!`;
       else if (!st.animals.length) t = `Hello ${name}! Do some jobs to warm up this egg.`;
       else if (jobs.length && !left) t = st.waiting.some((l) => l.state === "wait") ? "All done! Now find a grown-up." : `Every job done today. Well done, ${name}!`;
       else t = `${hr < 12 ? "Good morning" : hr < 17 ? "Hello" : "Good evening"}, ${name}! ${left ? plural(left, "job") + " to go." : ""}`;
@@ -1493,9 +2324,9 @@ class Page extends HTMLElement {
     const d = document.createElement("dialog"); d.className = cls;
     d.innerHTML = `<div class="body" tabindex="-1" autofocus style="outline:0">${html}</div><div class="fx"></div>`;
     this.root.append(d); this.stack.push(d);
-    d.addEventListener("close", () => { this.stack = this.stack.filter((x) => x !== d); d.remove(); if (closed) closed(); });
+    d.addEventListener("close", () => { this.stack = this.stack.filter((x) => x !== d); if (this.touring && d.contains(this.touring.el)) this.touring = null; d.remove(); if (closed) closed(); });
     d.addEventListener("click", (e) => { if (e.target === d) this.do_close(); });
-    d.showModal(); pop(d.firstChild);
+    d.showModal(); if (cls.startsWith("arena")) move(d.firstChild, [{ opacity: 0 }, { opacity: 1 }], 240); else pop(d.firstChild);
     return d;
   }
   top() { return this.stack.filter((d) => d.open).pop(); } // a dialog leaves the stack a moment after it closes
@@ -1557,6 +2388,8 @@ class Page extends HTMLElement {
   }
   idle() {
     this.changed(); // moves on to the new day after midnight, and to the evening group
+    if (this.top() && !this.vault && Date.now() - this.touched > 3e5) return [...this.stack].forEach((d) => d.close()); // left open and forgotten
+    if (this.hv && this.hv.view === "land" && this.top() === this.hv.d && !document.hidden && Date.now() - this.touched < 12e4) { const l = this.hv.el.querySelectorAll(".pet:not(.zzz) .an"); if (l.length) hop(l[Math.floor(Math.random() * l.length)], 9); }
     if (document.hidden || this.top() || Date.now() - this.touched > 12e4 || this.$(".crew.asleep")) return;
     const all = [...this.root.querySelectorAll(".crew .an")], e = this.st.egg();
     if (e.ready && Math.random() < .6) return wobble(this.$(".nest .egg"));
@@ -1630,7 +2463,7 @@ function animalCard(a) {
   const s = BY[a.id], k = KINDS[s.t], foe = beatenBy(s.t), rare = a.look ? 4 : s.r;
   return `<article class="acard r${rare}" style="--k:${k.c[0]};--k2:${k.c[1]};--k3:${k.c[2]}"><div class="in">
     <div class="ah"><b>${esc(a.name)}</b><em>${k.n}</em>${kindDot(s.t)}</div>
-    <div class="win${s.fly ? " flys" : ""}">${pic(a.id, a.look)}</div>
+    <div class="win${s.fly ? " flys" : ""}">${a.wins ? `<span class="rzp">${rosette(a.wins)}</span>` : ""}${pic(a.id, a.look)}</div>
     <div class="meta"><span>${esc(animalName(s, a.look))}</span><span class="rar" style="background:${RARITY[s.r].c}">${gems(s.r)}${RARITY[s.r].n}</span></div>
     <div class="stats">${SKILLS.map(([n, c], i) => `<div><span>${n}</span><span class="tr"><i style="width:${s.s[i] * 10}%;background:${c}"></i></span><span>${s.s[i]}</span></div>`).join("")}</div>
     <div class="vs"><div>${kindDot(k.beats)}<span><b>Beats ${KINDS[k.beats].n}</b>${k.why}</span></div><div>${kindDot(foe)}<span><b>Careful of ${KINDS[foe].n}</b>${KINDS[foe].why}</span></div></div>
@@ -1810,7 +2643,7 @@ Object.assign(Page.prototype, {
     const page = (list, look) => list.map((s) => {
       const a = have.get(s.id + look), k = KINDS[s.t], r = RARITY[s.r];
       if (!a) return `<div class="mini no" style="--rc:${r.c}"><span class="mi"><span class="mw">${pic(s.id, look)}</span><b>?</b><small>${r.n}</small>${gems(s.r)}</span></div>`;
-      return `<button class="mini r${look ? 4 : s.r}" data-a="card:${esc(a.uid)}" style="--k:${k.c[0]};--k2:${k.c[1]};--rc:${r.c}">${a === lead ? `<span class="front">In front</span>` : ""}${kindDot(s.t)}<span class="mi"><span class="mw">${pic(s.id, look)}</span><b>${esc(a.name)}</b><small>${esc(animalName(s, look))}</small>${gems(s.r)}</span></button>`;
+      return `<button class="mini r${look ? 4 : s.r}" data-a="card:${esc(a.uid)}" style="--k:${k.c[0]};--k2:${k.c[1]};--rc:${r.c}">${a === lead ? `<span class="front">In front</span>` : ""}${kindDot(s.t)}<span class="mi"><span class="mw">${a.wins ? `<span class="rzp">${rosette(a.wins)}</span>` : ""}${pic(s.id, look)}</span><b>${esc(a.name)}</b><small>${esc(animalName(s, look))}</small>${gems(s.r)}</span></button>`;
     }).join("");
     const block = (title, list, look) => `<h3>${title}<span>${list.filter((s) => have.has(s.id + look)).length} of ${list.length}</span></h3><div class="grid">${page(list, look)}</div>`;
     // The golden and moonlight sets stay a surprise until the first one hatches.
@@ -1819,13 +2652,13 @@ Object.assign(Page.prototype, {
       <div class="kinds">${Object.keys(KINDS).map((k) => `<span>${kindDot(k)}${KINDS[k].n} beats ${KINDS[KINDS[k].beats].n}</span>`).join("")}</div>
       ${extra.reverse().map((l) => block(LOOKS[l].n.trim(), ANIMALS, l)).join("")}${SETS.map(([id, n]) => block(n, ANIMALS.filter((a) => a.set === id), 0)).join("")}</div>`;
   },
-  openBook() { this.bookDlg = this.dialog(this.bookHtml(), "big", () => { this.bookDlg = null; }); },
+  openBook() { this.bookDlg = this.dialog(this.bookHtml(), "sheet", () => { this.bookDlg = null; }); },
   redrawBook() { if (this.bookDlg) { const y = this.bookDlg.scrollTop; this.bookDlg.querySelector(".body").innerHTML = this.bookHtml(); this.bookDlg.scrollTop = y; } },
   do_card(uid) {
     const a = this.st.animals.find((x) => x.uid === uid); if (!a) return;
-    const lead = this.st.buddy === a;
+    const lead = this.st.buddy === a, play = this.cfg.battles !== false && this.st.battles.left;
     sound.voice(BY[a.id]);
-    const d = this.dialog(`<div class="side-by"><div class="flip">${animalCard(a)}</div><div class="tray"><button class="btn go" data-a="chat:${esc(uid)}">${ic("sound")}Tell me about you</button>${lead ? "" : `<button class="btn" data-a="front:${esc(uid)}">Stand in front</button>`}<button class="btn" data-a="rename:${esc(uid)}">${ic("pen")}Change its name</button><button class="btn" data-a="close">Back</button></div></div>`, "clear");
+    const d = this.dialog(`<div class="side-by"><div class="flip">${animalCard(a)}</div><div class="tray duo"><button class="btn go" data-a="chat:${esc(uid)}">${ic("sound")}Tell me about you</button>${this.cfg.sanctuary === false ? "" : `<button class="btn" data-a="care:${esc(uid)}">Look after me</button>`}${play ? `<button class="btn" data-a="fight:${esc(uid)}">Go and battle</button>` : ""}${lead ? "" : `<button class="btn" data-a="front:${esc(uid)}">Stand in front</button>`}<button class="btn" data-a="rename:${esc(uid)}">${ic("pen")}Change its name</button><button class="btn" data-a="close">Back</button></div></div>`, "clear");
     if (!calm()) d.querySelector(".acard").animate([{ transform: "rotateY(-80deg)" }, { transform: "none" }], { duration: 260, easing: "ease-out" });
   },
   do_chat(uid) {
@@ -1835,13 +2668,759 @@ Object.assign(Page.prototype, {
   async do_front(uid) { sound.star(3); this.do_close(); await this.st.text("buddy", uid); this.toast("Off to the front!"); setTimeout(() => this.redrawBook(), 200); },
   do_rename(uid) {
     const a = this.st.animals.find((x) => x.uid === uid); if (!a) return;
-    const tray = this.top().querySelector(".tray");
+    const tray = this.top().querySelector(".tray"); tray.classList.remove("duo");
     tray.innerHTML = `<div class="say">A new name</div><div class="names">${BY[a.id].names.map((n) => `<button class="chip" data-a="setname:${esc(uid)}:${esc(n)}" aria-pressed="${n === a.name}">${esc(n)}</button>`).join("")}</div><input type="text" maxlength="24" aria-label="Its name" placeholder="Or type one"><button class="btn go" data-a="setname:${esc(uid)}:">Save</button>`;
   },
   async do_setname(arg) {
     const [uid, n] = [arg.slice(0, arg.indexOf(":")), arg.slice(arg.indexOf(":") + 1)], typed = this.top().querySelector("input").value.trim(), name = n || typed;
     this.do_close(); if (!name) return;
     await this.st.save("animals", { item: uid, rename: name }); sound.star(3); this.toast(`Hello, ${name}!`); setTimeout(() => this.redrawBook(), 250);
+  },
+});
+
+// ---------- battles: on the screen ----------
+const heartPic = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${HEART}"/></svg>`;
+const moveIcon = (m) => `<svg class="vi" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${MOVES[m].i}"/></svg>`;
+const movePic = (m) => `<span class="mp" style="background:${MOVES[m].c[0]}">${moveIcon(m)}</span>`;
+const RING = `<div class="reminder">${[1, 2, 0].map((m) => `<span>${movePic(m)}beats${movePic(beatenMove(m))}</span>`).join("")}</div>`;
+const POW = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2l9 24 20-16-6 25 26-3-21 17 21 17-26-3 6 25-20-16-9 26-9-26-20 16 6-25-26 3 21-17L1 32l26 3-6-25 20 16z" fill="#fff"/><path d="M50 22l6 15 13-9-4 16 16-1-13 10 13 10-16-1 4 16-13-9-6 16-6-16-13 9 4-16-16 1 13-10-13-10 16 1-4-16 13 9z" fill="#ffd04a"/></svg>`;
+const CUP = `<svg class="cup" viewBox="0 0 120 120" aria-hidden="true"><path d="M26 20H8c0 27 10 41 32 43l-5-11C24 50 19 43 19 31h9zM94 20h18c0 27-10 41-32 43l5-11c11-2 16-9 16-21h-9z" fill="#d9971a"/><path d="M24 10h72c2 45-8 67-29 72v14H53V82C32 77 22 55 24 10z" fill="#ffc93a"/><path d="M77 10h19c2 45-8 67-29 72v14h-6V80c14-14 18-40 16-70z" fill="#e8ab1f"/><path d="M34 106q0-11 11-11h30q11 0 11 11v8H34z" fill="#8a5a2b"/><path d="M35 20c0 22 3 36 10 45" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" opacity=".65"/></svg>`;
+// A rosette with the number of wins on it: blue to begin with, silver from 5 and gold from 15.
+const FRILL = `M50 3${Array.from({ length: 12 }, (_, i) => { const a = (i + 1) * Math.PI / 6; return `A12 12 0 0 1 ${(50 + 43 * Math.sin(a)).toFixed(1)} ${(46 - 43 * Math.cos(a)).toFixed(1)}`; }).join("")}z`;
+const rosette = (n) => {
+  const [a, b, c] = n >= 15 ? ["#ffc93a", "#d18a00", "#fff4cf"] : n >= 5 ? ["#b6c4d1", "#8194a6", "#f5f8fb"] : ["#5b8df0", "#3a61c0", "#e6eeff"];
+  return `<svg class="rz" viewBox="0 0 100 126" role="img" aria-label="${plural(n, "win")}"><path d="M36 70L20 122l16-8 11 11 12-44z" fill="${b}"/><path d="M64 70l16 52-16-8-11 11-12-44z" fill="${a}"/><path d="${FRILL}" fill="${a}"/><circle cx="50" cy="46" r="33" fill="${b}"/><circle cx="50" cy="46" r="29" fill="${c}"/><text x="50" y="${n > 99 ? 54 : 57}" text-anchor="middle" font-size="${n > 99 ? 23 : 32}" font-weight="700" fill="#21382f">${n}</text></svg>`;
+};
+const an = (n) => (/^[AEIOU]/i.test(n) ? "an " : "a ") + n;
+
+// The plays that go with each move: when, how far towards the other one, how high, its shape,
+// and how solid it is. hit is when the winner lands.
+const PLAYS = [
+  { ms: 1200, hit: .47, win: [[0, 0, 0], [.2, -.07, 0, "scale(1.09,.9)"], [.46, .64, 0, "scale(1.04,.98)"], [.56, .5, .04], [1, 0, 0]],
+    lose: [[0, 0, 0], [.1, 0, 0, "rotate(-7deg)"], [.22, 0, 0, "rotate(7deg)"], [.34, 0, 0, "rotate(-7deg)"], [.46, 0, 0], [.58, -.15, .06], [1, 0, 0]] },
+  { ms: 1450, hit: .65, win: [[0, 0, 0], [.16, 0, 0, "scale(1.1,.85)"], [.36, 0, .78], [.54, 0, 0, "scale(1.07,.92)"], [.64, .2, 0, "scale(1.06)"], [.76, 0, 0], [1, 0, 0]],
+    lose: [[0, 0, 0], [.12, -.07, 0, "scale(1.07,.92)"], [.4, .7, 0], [.5, .62, 0], [.64, .62, 0], [.75, .44, .06], [1, 0, 0]] },
+  { ms: 1500, hit: .68, win: [[0, 0, 0, "", 1], [.12, 0, 0, "scale(1.12,.86)", 1], [.24, 0, 0, "scale(.3)", 0], [.52, 0, 0, "scale(.3)", 0], [.61, 0, 0, "scale(1.08)", 1], [.68, .2, 0, "scale(1.06)", 1], [.8, 0, 0, "", 1], [1, 0, 0, "", 1]],
+    lose: [[0, 0, 0], [.1, -.06, 0, "scale(1.06,.93)"], [.26, .58, 0], [.36, .58, 0, "rotate(-9deg)"], [.46, .58, 0, "rotate(9deg)"], [.56, .58, 0, "rotate(-6deg)"], [.66, .58, 0], [.77, .4, .06], [1, 0, 0]] },
+  { ms: 1950, hit: .62, win: [[0, 0, 0], [.13, 0, .05, "scale(1.2)"], [.24, 0, .05, "scale(1.2) rotate(-4deg)"], [.34, 0, .05, "scale(1.2) rotate(4deg)"], [.46, 0, .05, "scale(1.2)"], [.54, .06, .05, "scale(1.24)"], [.74, 0, 0], [1, 0, 0]],
+    lose: [[0, 0, 0], [.56, 0, 0], [.61, -.05, 0, "rotate(5deg)"], [.67, -.09, 0, "rotate(-5deg)"], [.73, -.07, 0, "rotate(4deg)"], [.8, -.04, 0], [1, 0, 0]] },
+];
+const BUMP = [[0, 0, 0], [.18, -.06, 0, "scale(1.08,.9)"], [.42, .36, 0], [.52, .22, .08], [1, 0, 0]];
+
+Object.assign(Page.prototype, {
+  // The way in: the animal at the front, and the shadow of whoever has come to visit.
+  drawBout() {
+    const st = this.st, lead = st.buddy, on = lead && this.cfg.battles !== false, n = st.battles.left;
+    if (on && !this.guest) this.guest = this.visitor();
+    const html = on ? `<span class="b0">${pic(lead.id, lead.look, { hat: st.hat })}</span><span class="bw"><b>Battle!</b>${n ? `<span class="pips">${"<i></i>".repeat(Math.min(n, 6))}</span>` : "<small>Do a job to play</small>"}</span><span class="b1">${pic(this.guest.id, 0)}</span>` : "";
+    const more = this.goes != null && n > this.goes; this.goes = n;
+    this.root.querySelectorAll(".bout").forEach((e) => { e.hidden = !on; if (more) setTimeout(() => wobble(e, 3), 900); e.classList.toggle("rest", !n); e.setAttribute("aria-label", n ? `Battle, ${n} left today` : "Battle. Do a job to play"); this.put(e, html); });
+  },
+  levelNow() {
+    const set = int(this.cfg.battle_level), w = this.st.medals.wins;
+    return LEVELS[set ? Math.min(LEVELS.length, Math.max(1, set)) - 1 : LEVELS.filter((l) => w >= l.wins).length - 1];
+  },
+  // Somebody about as good as the child's best animal, not seen lately, and more often of a kind that still has a medal to win.
+  visitor() {
+    const st = this.st, md = st.medals, best = Math.max(...st.animals.map((a) => total(BY[a.id]))), seen = memo.get("visitors").split(" "), reach = this.levelNow().reach;
+    let list = ANIMALS.filter((a) => !seen.includes(a.id) && total(a) <= best + reach); if (!list.length) list = ANIMALS;
+    const w = list.map((a) => (md.n[a.t] > md.cups ? 1 : 2.5) * (a.r === 4 ? .4 : 1));
+    let r = Math.random() * w.reduce((x, y) => x + y);
+    const a = list[w.findIndex((x) => (r -= x) < 0)] || list[0], names = a.names.filter((n) => !st.animals.some((x) => x.name === n));
+    memo.set("visitors", [a.id, ...seen].slice(0, 4).join(" "));
+    return { id: a.id, look: 0, name: (names.length ? names : a.names)[Math.floor(Math.random() * (names.length || a.names.length))] };
+  },
+  medalRow(md, fresh, full) {
+    return `<div class="medals" role="img" aria-label="Medals">${Object.keys(KINDS).map((k) => `<span class="md${full || md.n[k] > md.cups ? " on" : ""}${k === fresh ? " fresh" : ""}" style="--k:${KINDS[k].c[0]}">${kindIcon(k)}</span>`).join("")}<span class="cups${md.cups ? " on" : ""}">${CUP}${md.cups > 1 ? `<b>${md.cups}</b>` : ""}</span></div>`;
+  },
+  plate(a, i, hp, max) {
+    const s = BY[a.id];
+    return `<div class="plate p${i}"><div class="pn">${kindDot(s.t)}<span><b>${esc(a.name)}</b><small>${esc(animalName(s, a.look))}</small></span></div><div class="hs" role="img" aria-label="${plural(hp, "heart")}">${Array.from({ length: max }, (_, n) => `<i${n < hp ? "" : ` class="off"`}>${heartPic}</i>`).join("")}</div><div class="bestat">Best at ${movePic(bestMove(s))}</div></div>`;
+  },
+  // A thought sits just above the head, and the place for a party hat says where that is.
+  fighter: (a, i) => `<div class="fr ${i ? "foe" : "me"}${BY[a.id].fly ? " flys" : ""}" style="--hx:${BY[a.id].hat[0] / 2}%;--hy:${(100 - BY[a.id].hat[1] / 1.8).toFixed(1)}%"><i class="shade"></i><div class="act"><div class="face">${pic(a.id, a.look)}</div></div><div class="think" hidden></div></div>`,
+
+  do_battle() { sound.tap(); this.openBattle(); },
+  do_fight(uid) { [...this.stack].reverse().forEach((d) => d.close()); this.openBattle(uid); },
+  openBattle(uid) {
+    if (this.arena || !this.st.animals.length) return;
+    const g = this.arena = { two: false, foe: this.guest || this.visitor() };
+    g.d = this.dialog(`<div class="ring"></div>`, "arena", () => { g.over = true; clearTimeout(g.nudge); this.guest = g.met ? null : g.foe; this.arena = null; this.changed(); });
+    // Moves are heard as the finger goes down, so two people can press at the same moment.
+    g.d.addEventListener("pointerdown", (e) => { const b = e.target.closest(".mv"); if (b && !b.disabled) this.do_move(b.dataset.a.slice(5)); });
+    if (uid && this.st.battles.left) this.do_send(uid); else this.pickView(true);
+  },
+  ringHtml(cls, html) { const r = this.arena.d.querySelector(".ring"); r.className = "ring " + cls; r.innerHTML = place(BY[this.arena.foe.id].t) + closeX + html; return r; },
+
+  // ---------- choosing who goes ----------
+  pickView(hello) {
+    const g = this.arena, st = this.st, f = g.foe, s = BY[f.id], k = KINDS[s.t], can = g.two || st.battles.left > 0;
+    const edge = (a) => (KINDS[BY[a.id].t].beats === s.t ? 1 : k.beats === BY[a.id].t ? -1 : 0);
+    const team = [...st.animals].sort((x, y) => edge(y) - edge(x) || y.n - x.n);
+    const hp = heartsOf(s);
+    this.ringHtml(`pickv${team.length > 6 ? " many" : ""}`, `<div class="guest">${this.plate(f, 1, hp, hp)}${this.fighter(f, 1)}<button class="btn slim" data-a="another">${ic("swap")}Somebody else</button></div>
+      <div class="send"><header><h2>${can ? "Who will you send?" : "Your animals are resting"}<button class="help in" data-a="tour:battle" aria-label="How battles work">?</button></h2>${this.medalRow(st.medals)}</header>${can ? (g.two ? `<p>The other person plays ${esc(f.name)}, the visitor.</p>` : "") : `<p>Do a job and they'll wake up for another battle.</p>`}
+        <div class="team${can ? "" : " naps"}">${team.map((a) => { const x = BY[a.id], c = KINDS[x.t].c; return `<button class="pal" data-a="send:${esc(a.uid)}" style="--k:${c[1]};--k0:${c[0]}"${can ? "" : " disabled"}>${edge(a) > 0 ? `<span class="good">${ic("thumb")}Good pick</span>` : ""}<span class="pp">${pic(a.id, a.look)}</span><b>${esc(a.name)}</b><span class="ph">${kindDot(x.t)}<i>${heartPic}</i>${heartsOf(x)}</span></button>`; }).join("")}</div>
+        <div class="modes"><button data-a="mode:1" aria-pressed="${!g.two}">${ic("one")}On my own</button><button data-a="mode:2" aria-pressed="${g.two}">${ic("two")}With someone</button></div></div>`);
+    if (!hello) return;
+    if (can && !g.two && !st.medals.wins && memo.get("tour/battle") !== "1") return this.do_tour("battle");
+    sound.voice(s); say(can ? `${an(s.n)[0].toUpperCase()}${an(s.n).slice(1)} wants to play. Who will you send?` : "Your animals are resting. Do a job to wake them up.");
+    this.enter(1);
+  },
+  enter(i) { const el = this.act(i), w = el.offsetWidth * (i ? .8 : -.8); move(el, [{ transform: `translateX(${w}px)`, opacity: 0 }, { transform: `translateX(${w * .4}px) translateY(-12%)`, opacity: 1, offset: .4 }, { transform: "none", offset: .7 }, { transform: "translateY(-7%)", offset: .85 }, { transform: "none" }], 640); },
+  do_another() { sound.tap(); this.arena.foe = this.visitor(); this.pickView(true); },
+  do_mode(n) { sound.tap(); this.arena.two = n === "2"; this.pickView(); if (n === "2") say(`The other person plays ${this.arena.foe.name}, the visitor.`); },
+
+  // ---------- the battle itself ----------
+  act(i) { return this.arena.d.querySelector(`.fr.${i ? "foe" : "me"} .act`); },
+  do_send(uid) {
+    const g = this.arena, a = this.st.animals.find((x) => x.uid === uid); if (!g || !a || g.step === "fight") return;
+    const mine = BY[a.id], it = BY[g.foe.id], lv = this.levelNow(), soft = memo.get("soft") === "1" ? 1 : 0;
+    Object.assign(g, { step: "fight", met: true, lv, who: [a, g.foe], sp: [mine, it], ready: [0, 0], pick: [null, null], last: -1, turn: 0, busy: true });
+    g.max = [heartsOf(mine), g.two ? heartsOf(it) : Math.max(3, heartsOf(it) - lv.less - soft)]; g.hp = [...g.max];
+    this.fightView();
+  },
+  deck(i) {
+    const g = this.arena, a = g.sp[i], o = g.sp[1 - i], t = TRICKS[a.id], hs = (m) => `<span class="pw">${heartPic.repeat(powerOf(a, m, o))}</span>`;
+    return `<div class="deck d${i}" data-i="${i}">${MOVES.map((v, m) => `<button class="mv" data-a="move:${i}:${m}" style="--c:${v.c[0]};--c2:${v.c[1]}" aria-label="${t[m]}. ${v.n}. Beats ${MOVES[beatenMove(m)].n}" disabled>${moveIcon(m)}<span class="nm">${t[m]}</span>${hs(m)}<span class="bts">beats${movePic(beatenMove(m))}</span></button>`).join("")}
+      <button class="mv sp" data-a="move:${i}:${SPECIAL}" aria-label="${t[SPECIAL]}. Special" disabled>${kindIcon(a.t)}<span class="nm">${t[SPECIAL]}</span>${hs(SPECIAL)}<span class="pips">${"<i></i>".repeat(CHARGE)}</span></button></div>`;
+  },
+  async fightView() {
+    const g = this.arena, [a, f] = g.who, [x, y] = g.sp;
+    this.ringHtml("fightv" + (g.two ? " duo" : ""), `<div class="glow"></div><div class="stage">${this.fighter(a, 0)}${this.fighter(f, 1)}${this.plate(a, 0, g.hp[0], g.max[0])}${this.plate(f, 1, g.hp[1], g.max[1])}<div class="shout" aria-hidden="true"></div></div>
+      <div class="tell" role="status"></div><div class="decks">${this.deck(0)}${g.two ? this.deck(1) : ""}</div>`);
+    sound.voice(x); this.enter(0); this.enter(1);
+    const up = KINDS[x.t].beats === y.t, down = KINDS[y.t].beats === x.t;
+    const line = up ? `${KINDS[x.t].why}! An extra heart each time for ${a.name}.` : down ? `Careful of ${f.name}. ${KINDS[y.t].why}!` : `${a.name} against ${f.name}!`;
+    this.tell(line); if (up || down) talk.ahead(line); await wait(700); if (g.over) return;
+    sound.voice(y); const said = up || down ? say(line) : null; await wait(up || down ? 1600 : 800);
+    await Promise.race([said, wait(1500)]); await this.hearOut(5500, 900);
+    if (!g.over) this.nextTurn();
+  },
+  // Waits until the words are nearly over, so that what comes next doesn't land on top of them.
+  async hearOut(most, left = 200) { const end = performance.now() + most, g = this.arena; while (g && !g.over && talk.ends > performance.now() + left && performance.now() < end) await wait(80); },
+  tell(t, aloud) { const el = this.arena.d.querySelector(".tell"); if (!el) return; el.textContent = t; move(el, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 180); if (aloud) say(t, null, true); },
+  bubble(i, html) { const b = this.arena.d.querySelector(`.fr.${i ? "foe" : "me"} .think`); b.hidden = !html; if (html) { b.innerHTML = html; pop(b); } },
+  plan(i, m) { return m === SPECIAL ? `<span class="mp spm">${kindIcon(this.arena.sp[i].t)}</span>` : movePic(m); },
+  // Puts the buttons as they should be: off while something is happening, and the special only once it is charged.
+  decks(off) {
+    const g = this.arena;
+    g.d.querySelectorAll(".deck").forEach((el) => {
+      const i = +el.dataset.i, got = g.pick[i] != null, full = g.ready[i] >= CHARGE, sp = el.querySelector(".sp");
+      el.classList.toggle("off", !!off); el.classList.toggle("set", g.two && got && !off);
+      el.querySelectorAll(".mv").forEach((b, m) => { b.disabled = !!off || got || (m === SPECIAL && !full); b.classList.toggle("mine", got && !g.two && g.pick[i] === m); });
+      sp.querySelectorAll(".pips i").forEach((p, n) => p.classList.toggle("on", n < g.ready[i]));
+      if (full && !sp.classList.contains("full")) { sound.star(4); wobble(sp, 3); if (!g.told) { g.told = true; say("Your special is ready!", null, true); } }
+      sp.classList.toggle("full", full);
+    });
+  },
+  nextTurn() {
+    const g = this.arena; if (!g || g.over || g.step !== "fight") return;
+    const name = g.who[1].name, it = g.sp[1];
+    g.turn++; g.pick = [null, null]; g.busy = false; this.decks();
+    if (g.two) { this.bubble(0, "<b>…</b>"); this.bubble(1, "<b>…</b>"); return this.tell(g.turn > 1 ? "Pick again!" : "Both pick a move. No peeking!", g.turn < 2); }
+    const own = g.lv.special && g.ready[1] >= g.lv.special;
+    g.plan = own ? SPECIAL : visitorMove(it, g.last); if (!own) g.last = g.plan;
+    const shown = own || Math.random() < g.lv.shows;
+    this.bubble(1, shown ? this.plan(1, g.plan) : "<b>?</b>");
+    this.tell(own ? `${name} is doing its special!` : shown ? `${name} ${MOVES[g.plan].plan}` : `What will ${name} do?`);
+    if (!shown) wobble(g.d.querySelector(".p1 .bestat"), 5); // the clue, when it isn't telling
+    // The youngest get a nudge: if nothing is pressed for a while, the button that would work gives a hop.
+    clearTimeout(g.nudge);
+    if (g.lv.hint && shown && !own) { let n = 0; const nudge = () => { if (g.over || g.busy) return; hop(g.d.querySelector(`.d0 .mv:nth-child(${answerTo(g.plan) + 1})`), 14); if (++n < 5) g.nudge = setTimeout(nudge, 2600); }; g.nudge = setTimeout(nudge, 3800); }
+  },
+  do_move(arg) {
+    const g = this.arena, [i, m] = arg.split(":").map(Number); if (!g || g.over || g.busy || g.step !== "fight" || g.pick[i] != null || (m === SPECIAL && g.ready[i] < CHARGE)) return;
+    g.pick[i] = m; sound.tap(); clearTimeout(g.nudge);
+    if (!g.two) g.pick[1] = g.plan;
+    else { this.decks(); this.bubble(i, ic("ok")); if (g.pick[1 - i] == null) return; }
+    g.busy = true; this.exchange();
+  },
+
+  // One turn, acted out.
+  async exchange() {
+    const g = this.arena, [m, n] = g.pick, r = clash(g.sp[0], g.sp[1], m, n), same = m === n, L = this.layer();
+    // If both would run out together the child's animal just hangs on, unless two people are playing.
+    if (!g.two && g.hp[0] <= r.lost[0] && g.hp[1] <= r.lost[1]) r.lost[0] = g.hp[0] - 1;
+    const w = r.win < 0 ? 0 : r.win, l = 1 - w, wm = g.pick[w], names = g.who.map((a) => a.name), special = wm === SPECIAL;
+    const told = r.win < 0 ? (special ? "Two specials at once!" : "Both the same. Bump!") : special ? `${names[w]} did a ${TRICKS[g.sp[w].id][SPECIAL].toLowerCase()}!` : same ? `Both the same, but ${names[w]} did it better!` : [`${names[w]} pushed right through the trick!`, `Too quick! ${names[l]} missed.`, `${names[w]} tricked ${names[l]}!`][wm];
+    this.decks(); this.bubble(0, this.plan(0, m)); this.bubble(1, this.plan(1, n));
+    await wait(g.two ? 900 : 620); if (g.over) return;
+    this.decks(true); this.bubble(0, ""); this.bubble(1, "");
+    const el = [this.act(0), this.act(1)], mid = el.map((e) => { const b = e.parentNode.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height * .55 }; }), h = el[0].offsetHeight;
+    const film = (i, list) => { const v = { x: mid[1 - i].x - mid[i].x, y: mid[1 - i].y - mid[i].y }, up = el[i].offsetHeight; return list.map(([at, far, high, shape = "", o]) => ({ offset: at, transform: `translate(${(v.x * far).toFixed(1)}px,${(v.y * far - high * up).toFixed(1)}px) ${shape}`, ...(o == null ? {} : { opacity: o }), easing: "ease-in-out" })); };
+    const p = same && !special ? { ms: 1050, hit: .42, win: BUMP, lose: BUMP } : r.win < 0 ? { ...PLAYS[SPECIAL], lose: PLAYS[SPECIAL].win } : PLAYS[wm];
+    const ms = calm() ? 500 : p.ms, at = (part, f) => setTimeout(() => !g.over && f(), ms * part);
+    move(el[w], film(w, p.win), { duration: ms }); move(el[l], film(l, p.lose), { duration: ms });
+    const from = (i) => { const o = L.getBoundingClientRect(), b = el[i].getBoundingClientRect(); return [b.left + b.width / 2 - o.left, b.top + b.height * .55 - o.top]; }; // where it is right now
+    if (special) {
+      this.glow(g.sp[w].t); sound.rumble(); at(.1, () => { this.shout(`${TRICKS[g.sp[w].id][SPECIAL]}!`, true); sound.voice(g.sp[w], .8); });
+      at(.34, () => { this.stream(w, from(w), from(l), h); if (r.win < 0) this.stream(l, from(l), from(w), h); });
+    } else if (same) at(.2, () => sound.whoosh());
+    else if (wm === 0) { at(.05, () => { sound.trick(); burst(L, ...from(l), 8, .4, SPARKS); }); at(.28, () => sound.whoosh()); }
+    else if (wm === 1) at(.16, () => sound.whoosh());
+    else { at(.1, () => sound.whoosh()); at(.2, () => { sound.trick(); burst(L, ...from(w), 12, .5, SPARKS); }); at(.52, () => burst(L, ...from(w), 8, .4, SPARKS)); }
+    at(p.hit, () => {
+      if (!special) this.shout(same ? "BUMP!" : MOVES[wm].noise[Math.floor(Math.random() * 3)]);
+      if (same && !special) sound.boing(); else sound.thump();
+      for (const i of [0, 1]) if (r.lost[i]) { this.hurt(i, r.lost[i]); if (!same || special) this.pow(i, from(i), h); }
+      if (same && !special) { const [a, b] = [from(0), from(1)]; this.pow(-1, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], h); }
+      this.tell(told);
+    });
+    await wait(ms + 750); if (g.over) return;
+    g.ready = g.ready.map((c, i) => (g.pick[i] === SPECIAL ? 0 : c + 1));
+    if (g.hp[0] <= 0 || g.hp[1] <= 0) this.finish(); else this.nextTurn();
+  },
+  shout(t, long) { const s = this.arena.d.querySelector(".shout"); s.textContent = t; s.classList.toggle("long", !!long); move(s, [{ transform: "translate(-50%,-50%) rotate(-7deg) scale(.3)", opacity: 0 }, { transform: "translate(-50%,-50%) rotate(-7deg) scale(1.12)", opacity: 1, offset: .16 }, { transform: "translate(-50%,-50%) rotate(-7deg) scale(1)", opacity: 1, offset: .75 }, { transform: "translate(-50%,-60%) rotate(-7deg) scale(1)", opacity: 0 }], long ? 1300 : 950); },
+  glow(k) { const e = this.arena.d.querySelector(".glow"); e.style.background = KINDS[k].c[2]; move(e, [{ opacity: 0 }, { opacity: .55, offset: .12 }, { opacity: .55, offset: .6 }, { opacity: 0 }], 1900); },
+  pow(i, [x, y], h) { if (calm()) return; const p = document.createElement("i"); p.className = "pow"; p.innerHTML = POW; p.style.cssText = `left:${x}px;top:${y}px;width:${h * .8}px`; this.layer().append(p); p.animate([{ transform: "translate(-50%,-50%) scale(.2) rotate(-20deg)", opacity: 1 }, { transform: "translate(-50%,-50%) scale(1.05)", opacity: 1, offset: .35 }, { transform: "translate(-50%,-50%) scale(1.15) rotate(8deg)", opacity: 0 }], { duration: 460, easing: "ease-out" }).onfinish = () => p.remove(); },
+  // A special sends a flurry of its kind across: drops, leaves, sparks, stones or gusts.
+  stream(i, a, b, h) {
+    if (calm()) return; const k = this.arena.sp[i].t, L = this.layer();
+    for (let n = 0; n < 14; n++) {
+      const d = document.createElement("i"), s = h * (.12 + Math.random() * .13), q = (Math.random() - .5) * h * .7; d.className = "fleck"; d.innerHTML = kindIcon(k); d.style.cssText = `left:${a[0]}px;top:${a[1]}px;width:${s}px;color:${KINDS[k].c[n % 3 ? 0 : 1]}`; L.append(d);
+      d.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 0 }, { transform: `translate(calc(-50% + ${(b[0] - a[0]) * .5}px),calc(-50% + ${(b[1] - a[1]) * .5 - h * .2 + q}px)) scale(1.2) rotate(140deg)`, opacity: 1, offset: .5 }, { transform: `translate(calc(-50% + ${b[0] - a[0]}px),calc(-50% + ${b[1] - a[1] + q * .3}px)) scale(.7) rotate(300deg)`, opacity: .2 }], { duration: 560, delay: n * 34, easing: "ease-in-out", fill: "backwards" }).onfinish = () => d.remove();
+    }
+  },
+  hurt(i, n) {
+    const g = this.arena, p = g.d.querySelector(`.plate.p${i} .hs`), all = p.children; if (!calm()) shake(p);
+    for (let j = 0; j < n && g.hp[i] > 0; j++) { const h = all[--g.hp[i]]; setTimeout(() => { h.className = "off"; move(h, [{ transform: "scale(1.9)" }, { transform: "none" }], 320); if (j) sound.note(420 - j * 60, 0, .1, { vol: .2 }); }, j * 150); }
+    p.setAttribute("aria-label", plural(g.hp[i], "heart"));
+  },
+
+  // ---------- how it ended ----------
+  async finish() {
+    const g = this.arena, out = [0, 1].filter((i) => g.hp[i] <= 0), w = out.length > 1 ? -1 : 1 - out[0], names = g.who.map((a) => a.name), me = g.who[0], kind = g.sp[1].t;
+    g.step = "end"; this.decks(true); sound.nap();
+    for (const i of out) { const f = this.act(i).parentNode; f.classList.add("nap"); if (!calm()) f.insertAdjacentHTML("beforeend", `<span class="zz"><i>z</i><i>z</i><i>z</i></span>`); }
+    this.tell(w < 0 ? "Both of them need a nap!" : `${names[1 - w]} needs a nap.`);
+    const md = this.st.medals, fresh = !g.two && !w && md.n[kind] <= md.cups ? kind : "", cup = fresh && Object.keys(KINDS).every((k) => k === kind || md.n[k] > md.cups), wins = me.wins + (w ? 0 : 1);
+    let left = this.st.battles.left;
+    if (!g.two) {
+      left = Math.max(0, left - 1); memo.set("soft", w ? "1" : "");
+      this.st.ask("battle", { id: me.uid, approve: !w, note: kind }).then((r) => { if (!r.ok) this.toast(r.message); });
+    }
+    const line = g.two ? (w < 0 ? "Nobody won that one. Again?" : "What a battle!") : w ? `${me.name} needs a nap. Look which move beats which:` : cup ? "All five medals. You won the cup!" : fresh ? `You won the ${KINDS[kind].n.toLowerCase()} medal!` : `That's ${plural(wins, "win")} for ${me.name}.`;
+    const title = w < 0 ? "It's a draw!" : w && !g.two ? "Good try!" : `${names[w]} won!`; talk.ahead(`${title} ${line}`);
+    await wait(900); await this.hearOut(2000); if (g.over) return;
+    if (w >= 0) { const d = this.act(w); for (let i = 0; i < 3; i++) setTimeout(() => !g.over && hop(d, d.offsetHeight * .18), i * 480); sound.voice(g.sp[w]); }
+    if (g.two ? w >= 0 : !w) { (cup ? sound.rare : sound.tada).call(sound); this.party(!!cup || g.two); }
+    if (cup) md.cups++;
+    const n = { ...md.n, [kind]: md.n[kind] + (w ? 0 : 1) };
+    g.d.querySelector(".decks").innerHTML = `<div class="result">${g.two || w ? "" : `<div class="rzw">${cup ? CUP : rosette(wins)}</div>`}<div class="rtx"><h2>${esc(title)}</h2><p>${esc(line)}</p>${g.two ? "" : w ? RING : this.medalRow({ ...md, n }, fresh, cup)}</div>
+      <div class="btns">${g.two || left ? `<button class="btn go" data-a="rematch">${ic("swap")}Play again</button><button class="btn" data-a="close">Finish</button>` : `<p>That's all for today. Do a job for another one!</p><button class="btn go" data-a="close">Finish</button>`}</div></div>`;
+    g.d.querySelector(".ring").classList.add("ended");
+    move(g.d.querySelector(".result"), [{ transform: "translateY(40px)", opacity: 0 }, { transform: "none", opacity: 1 }], 260);
+    pop(g.d.querySelector(".rzw")); if (fresh) setTimeout(() => !g.over && pop(g.d.querySelector(".md.fresh")), 500);
+    this.tell(""); say(`${title} ${line}`, null, true);
+  },
+  do_rematch() { sound.tap(); const g = this.arena; g.step = "pick"; g.foe = this.visitor(); this.pickView(true); },
+});
+
+// ---------- the sanctuary: on the screen ----------
+const at = (x, y, w, z) => `left:${(x / 19.2).toFixed(2)}%;top:${(y / 10.8).toFixed(2)}%;width:${(w / 19.2).toFixed(2)}%;z-index:${z == null ? Math.round(y) : z}`;
+const wishPic = (op, id) => (op === "feed" ? foodPic(CARE[id].eats) : tool(TOOLS[op].art));
+const wishWord = (op, id) => ({ feed: FOODS[CARE[id].eats].n, wash: "a wash", teeth: BIRDY.includes(CARE[id].smile) ? "a beak polish" : "clean teeth" })[op];
+const BIRDY = ["beak", "thin"];
+const patch = ([x, y]) => MUD.replace("<svg ", `<svg x="${x - 13}" y="${y - 13}" width="26" height="26" `);
+const muddy = (id, svg) => svg.replace(/<\/svg>$/, places(CARE[id].mud).map(patch).join("") + "</svg>");
+// Awake at night, like the real ones.
+const NIGHT_OWLS = ["ruru", "kiwi", "kakapo", "tuatara", "weta", "tuna"];
+const three = (l) => l.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+
+Object.assign(Page.prototype, {
+  // The way in: a little view of the land with the animals that would like something.
+  drawSanc() {
+    const st = this.st, on = st.animals.length > 0 && this.cfg.sanctuary !== false, w = on ? st.wishes : [], left = w.filter((x) => !x.done), g = on ? st.garden : {};
+    const who = [...new Set([...left, ...w].map((x) => x.a))].slice(0, 3); for (const a of st.animals) if (on && who.length < 3 && !who.includes(a)) who.push(a);
+    const html = on ? `<svg class="sl" viewBox="0 0 500 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 76C70 40 150 44 230 72 310 36 420 40 500 66v80H0z" fill="var(--far)"/><path d="M0 92C130 70 260 86 500 82v60H0z" fill="var(--gr1)"/><ellipse cx="250" cy="122" rx="66" ry="14" fill="#58bfe6"/>${tree(44, 100, .5, "leaf2")}${tree(296, 96, .42)}</svg>
+      <span class="sn">Sanctuary</span>${who.map((a, i) => { const x = left.find((y) => y.a === a); return `<span class="sp sp${i}">${pic(a.id, a.look, { hat: st.hat })}${x ? `<i class="bb">${wishPic(x.op, a.id)}</i>` : w.length && !left.length && !i ? `<i class="bb ok">${heartPic}</i>` : ""}</span>`; }).join("")}` : "";
+    this.root.querySelectorAll(".sanc").forEach((e) => { e.hidden = !on; e.setAttribute("aria-label", `Sanctuary. ${left.length ? "Someone would like something" : "Everyone is happy"}${g.gifts ? ", and a present is waiting" : ""}`); this.put(e, html); });
+    const p = this.$(".play"); p.hidden = ![...p.children].some((e) => !e.hidden);
+  },
+
+  do_haven() { sound.tap(); this.openHaven(); },
+  do_care(uid) { [...this.stack].reverse().forEach((d) => d.close()); this.openHaven(uid); },
+  openHaven(uid) {
+    if (this.hv || !this.st.animals.length) return;
+    const h = this.hv = {};
+    h.d = this.dialog(`<div class="hv"></div>`, "arena haven", () => { h.over = true; clearInterval(h.drops); this.hv = null; this.changed(); });
+    h.el = h.d.querySelector(".hv");
+    for (const [ev, f] of [["pointerdown", "grab"], ["pointermove", "drag"], ["pointerup", "drop"], ["pointercancel", "drop"]]) h.d.addEventListener(ev, (e) => this[f](e));
+    if (uid) this.careView(uid); else this.landView(true);
+  },
+
+  // Every view and every activity is a visit of its own. What is still running from an earlier one asks stay() and stops.
+  visit() { const h = this.hv; h.visit = (h.visit || 0) + 1; clearInterval(h.drops); clearTimeout(h.rest); },
+  stay() { const h = this.hv, v = h.visit; return () => !h.over && h.visit === v; },
+
+  // ---------- the land ----------
+  landView(hello) {
+    const h = this.hv, st = this.st, sideways = h.pet ? homeOf(h.pet)[0] : null;
+    this.visit(); Object.assign(h, { view: "land", pet: null, op: null, tool: null, held: null, marks: [], busy: false });
+    h.el.className = "hv land-v";
+    h.el.innerHTML = `<div class="pan"><div class="world">${LAND()}<div class="yard"></div><div class="wants"></div></div></div>
+      <button class="hud meter" data-a="gift"></button><div class="hud asks"></div><button class="hud help" data-a="tour:care" aria-label="How to look after them">?</button>${closeX}<div class="tell" role="status"></div>`;
+    this.drawHaven();
+    const pan = h.el.querySelector(".pan"), first = st.wishes.find((w) => !w.done), x = sideways != null ? sideways : first ? homeOf(first.a)[0] : 960;
+    pan.scrollLeft = pan.scrollWidth * x / 1920 - pan.clientWidth / 2;
+    if (!hello) return;
+    if (!st.hearts && memo.get("tour/care") !== "1") return this.do_tour("care");
+    this.greet();
+  },
+  greet() {
+    const st = this.st, left = st.wishes.filter((w) => !w.done).length, many = new Set(st.wishes.filter((w) => !w.done).map((w) => w.a)).size;
+    const t = st.garden.gifts ? "There's a present for the sanctuary. Tap it!" : !left ? "Everyone is happy today." : many > 1 ? `${["", "", "Two", "Three"][many]} animals would like something.` : `${st.wishes.find((w) => !w.done).a.name} would like something.`;
+    this.note(t, true); this.hv.el.querySelectorAll(".want").forEach((e, i) => setTimeout(() => pop(e.firstElementChild), 250 + i * 160));
+  },
+  // A line at the bottom, said out loud as well if it matters.
+  note(t, aloud, who) {
+    const h = this.hv, el = h && h.el.querySelector(".tell"); if (!el) return; clearTimeout(h.gone);
+    el.textContent = t; el.classList.remove("gone"); if (!calm()) el.animate([{ opacity: 0 }, { opacity: 1 }], 180);
+    if (aloud) { say(t, who, h.said === h.visit); h.said = h.visit; } // within one visit a line may finish before the next
+    if (h.view === "land" && !h.placing) h.gone = setTimeout(() => el.classList.add("gone"), 8000); // so that it hides nobody for long
+  },
+  drawHaven() {
+    const h = this.hv, st = this.st; if (!h) return;
+    if (h.view === "care" && h.pet && !st.animals.some((a) => a.uid === h.pet.uid)) { this.toast("That animal has gone."); this.landView(); }
+    if (h.view !== "land") return;
+    const t = isoDay(), hr = new Date().getHours(), late = st.night && (hr >= 20 || hr < 6), wishes = st.wishes, todo = wishes.filter((w) => !w.done), g = st.garden, had = st.planted;
+    this.put(h.el.querySelector(".yard"), had.map(({ k, i }) => { const [x, y, w] = PLOTS[i]; return `<button class="thing t-${k}" data-a="thing:${k}" style="${at(x, y, w * 1.12, y - 40)}" aria-label="${THINGS[k].n}">${thingPic(k)}</button>`; }).join("")
+      + st.animals.map((a) => { const s = BY[a.id], [x, y, w] = homeOf(a), dirty = todo.some((q) => q.a === a && q.op === "wash"), p = pic(a.id, a.look, { hat: st.hat }); return `<button class="pet${s.fly ? " air" : ["plesio", "tuna"].includes(a.id) ? " wet" : ""}${late && !NIGHT_OWLS.includes(a.id) ? " zzz" : ""}" data-a="pet:${esc(a.uid)}" style="${at(x, y, w)}" aria-label="${esc(a.name)}">${dirty ? muddy(a.id, p) : p}</button>`; }).join(""));
+    const n = {};
+    this.put(h.el.querySelector(".wants"), todo.map((q) => { const s = BY[q.a.id], [x, y, w] = homeOf(q.a), i = n[q.a.uid] = (n[q.a.uid] || 0) + 1; return `<button class="want" data-a="wish:${q.op}:${esc(q.a.uid)}" style="left:${((x + (s.hat[0] / 200 - .5) * w + (i - 1) * 112 + 14) / 19.2).toFixed(2)}%;top:${((y - (172 - s.hat[1]) * w / 200 + 2) / 10.8).toFixed(2)}%" aria-label="${esc(q.a.name)} would like ${wishWord(q.op, q.a.id)}">${wishPic(q.op, q.a.id)}</button>`; }).join("")
+      + (h.placing ? PLOTS.map(([x, y, w], i) => (had.some((p) => p.i === i) ? "" : `<button class="plot" data-a="plot:${i}" style="${at(x, y, w * .8, 2050)}" aria-label="Put it here"><i></i></button>`)).join("") : ""));
+    h.el.classList.toggle("placing", !!h.placing);
+    this.put(h.el.querySelector(".asks"), h.placing ? "" : wishes.map((q) => `<button class="ask${q.done ? " ok" : ""}" data-a="${q.done ? "pet" : `wish:${q.op}`}:${esc(q.a.uid)}" aria-label="${esc(q.a.name)}${q.done ? " is happy" : ` would like ${wishWord(q.op, q.a.id)}`}">${pic(q.a.id, q.a.look)}<i class="bb">${q.done ? heartPic : wishPic(q.op, q.a.id)}</i></button>`).join(""));
+    const m = h.el.querySelector(".meter"), shown = h.wait ? Math.max(0, g.over - h.wait) : g.over, full = !g.full && shown >= g.every && g.gifts > 0;
+    m.classList.toggle("full", full); m.setAttribute("aria-label", full ? "A present for the sanctuary" : g.full ? plural(st.hearts, "heart") : `${plural(Math.max(0, g.every - shown), "more heart")} for a present`);
+    this.put(m, g.full ? `<span class="mh"><i>${heartPic}</i></span><b>${st.hearts}</b>` : `<span class="mh">${Array.from({ length: g.every }, (_, i) => `<i class="${i < shown ? "on" : "off"}">${heartPic}</i>`).join("")}</span>${GIFT}`);
+  },
+  do_land() { sound.tap(); talk.stop(); this.landView(); },
+  petEl(uid) { return this.hv.el.querySelector(`.pet[data-a="pet:${CSS.escape(uid)}"] .an`); },
+  do_pet(uid) { if (this.hv.placing) return; const w = this.st.wishes.find((x) => x.a.uid === uid && !x.done); this.careView(uid, w && w.op); },
+  do_wish(arg) { const i = arg.indexOf(":"); sound.tap(); this.careView(arg.slice(i + 1), arg.slice(0, i)); },
+
+  // ---------- things that grow ----------
+  do_gift(_, el) {
+    const st = this.st, h = this.hv, g = st.garden; if (h.placing) return;
+    if (!g.gifts) { sound.heart(); hop(el, 8); const n = g.every - g.over; return this.note(g.full ? `The sanctuary is full of good things! You have ${plural(st.hearts, "heart")}.` : `${plural(n, "more heart")} for a present.`, true); }
+    const had = st.planted.map((x) => x.k), free = Object.keys(THINGS).filter((k) => !had.includes(k));
+    // The same three on every screen: to begin with a tree, a pond and a nest.
+    const list = had.length ? free.sort((a, b) => chance(had.length + a) - chance(had.length + b)).slice(0, 3) : ["apple", "pond", "nest"];
+    sound.star(3);
+    this.dialog(`<div class="dlg">${closeX}<h2>A present!</h2><p>What shall we add to the sanctuary?</p><div class="picks">${list.map((k) => `<button class="pk" data-a="take:${k}">${thingPic(k)}<span>${THINGS[k].n}</span></button>`).join("")}</div></div>`);
+    say("A present! What shall we add to the sanctuary?");
+  },
+  do_take(k) { this.do_close(); sound.tap(); this.placing(k, "Where shall it go? Tap a glowing spot."); },
+  do_moveit(k) { sound.tap(); this.placing(k, "Tap a new spot for it."); },
+  placing(k, t) { const h = this.hv; if (!h || h.view !== "land") return; h.placing = k; this.drawHaven(); this.note(t, true); },
+  async do_plot(i, el) {
+    const h = this.hv, k = h && h.placing; if (!k || h.busy) return; h.busy = true; const here = this.stay();
+    const r = await this.st.ask("plant", { note: k, stars: +i }); if (!here()) return; h.busy = false; h.placing = null;
+    if (!r.ok) { sound.no(); this.drawHaven(); return this.note(r.message, true); }
+    for (let n = 0; n < 20 && !this.st.planted.some((x) => x.k === k && x.i === +i); n++) await wait(80);
+    if (!here()) return; this.drawHaven();
+    const e = h.el.querySelector(`.t-${k} .th`); sound.plop(); if (!e) return;
+    move(e, [{ transform: "scale(.1)", opacity: 0 }, { transform: "scale(1.14,.9)", opacity: 1, offset: .5 }, { transform: "scale(.95,1.06)", offset: .75 }, { transform: "none" }], 620);
+    const L = this.layer(), o = L.getBoundingClientRect(), b = e.getBoundingClientRect(); burst(L, b.left + b.width / 2 - o.left, b.top + b.height * .7 - o.top, 18, .7);
+    this.note(`${THINGS[k].n}! What a lovely spot.`, true);
+    h.el.querySelectorAll(".pet .an").forEach((a, n) => setTimeout(() => hop(a, 16), 300 + n * 45));
+  },
+  // Tap a thing and something happens.
+  do_thing(k, el) {
+    const h = this.hv, t = THINGS[k], e = el.querySelector(".th"), $ = (q) => e.querySelector(q); if (h.placing) return;
+    sound[t.s]();
+    const L = this.layer(), o = L.getBoundingClientRect(), b = e.getBoundingClientRect(), mid = [b.left + b.width / 2 - o.left, b.top + b.height * .72 - o.top], turn = (list) => list.map((r) => ({ transform: `rotate(${r}deg)` }));
+    if (k === "apple") { wobble(e, 3); move($(".drop"), [{ transform: "none" }, { transform: "translateY(90px)", offset: .4, easing: "ease-in" }, { transform: "translateY(70px)", offset: .55 }, { transform: "translateY(90px)", offset: .7 }, { transform: "translateY(90px)", opacity: 1, offset: .92 }, { transform: "translateY(90px)", opacity: 0 }], 1700); }
+    else if (k === "swing") move($(".sway"), turn([0, 24, -22, 16, -12, 6, 0]), { duration: 2600, easing: "ease-in-out" });
+    else if (k === "mill") move($(".sails"), turn([0, 720]), { duration: 2400, easing: "cubic-bezier(.3,0,.2,1)" });
+    else if (k === "hive") move($(".bees"), ["none", "translate(12px,-16px)", "translate(-16px,-8px)", "translate(10px,8px)", "none"].map((x) => ({ transform: x })), 1300);
+    else if (k === "house") move($(".peeper"), ["none", "translateX(9px) scale(1.25)", "translateX(9px) scale(1.25)", "none"].map((x) => ({ transform: x })), 1300);
+    else if (k === "lights") e.querySelectorAll(".glowy").forEach((g, i) => move(g, [{ opacity: 0 }, { opacity: .8 }, { opacity: .15 }, { opacity: .8 }, { opacity: 0 }], { duration: 1500, delay: i * 90 }));
+    else if (t.s === "splash" || k === "mud") { burst(L, ...mid, 14, .45, k === "mud" ? ["#7a5233", "#9b6d45", "#8a5d3a", "#7a5233", "#b98a5e", "#9b6d45"] : ["#7fd6f2", "#fff", "#58bfe6", "#bfeaf9", "#7fd6f2", "#fff"]); move(e, [{ transform: "none" }, { transform: "scale(1.04,.93)" }, { transform: "none" }], 300); }
+    else if (t.s === "boing") hop(e, 14); else wobble(e, t.s === "knock" ? 2 : 4);
+    // and for a moment it can be moved
+    h.el.querySelectorAll(".shift").forEach((x) => x.remove());
+    const s = document.createElement("button"); s.className = "shift"; s.dataset.a = "moveit:" + k; s.textContent = "Move it"; s.style.cssText = `left:${el.style.left};top:calc(${el.style.top} - ${el.style.width} * 1.05)`;
+    h.el.querySelector(".world").append(s); setTimeout(() => s.remove(), 4500);
+  },
+
+  // ---------- close up ----------
+  careView(uid, op) {
+    const h = this.hv, st = this.st, a = st.animals.find((x) => x.uid === uid); if (!h || !a) return;
+    const s = BY[a.id], left = s.hat[0] > 138; // the thought goes on the side with more room
+    this.visit(); Object.assign(h, { view: "care", pet: a, op: null, tool: null, held: null, marks: [], busy: false, placing: null });
+    h.el.className = "hv care-v";
+    h.el.innerHTML = `${place(s.t)}<button class="x" data-a="land" aria-label="Back to the sanctuary">${ic("back")}</button><div class="plate">${this.careName(a)}</div>
+      <div class="stage"><div class="fr big${left ? " left" : ""}${s.fly ? " flys" : ""}" style="--hx:${s.hat[0] / 2}%;--hy:${(100 - s.hat[1] / 1.8).toFixed(1)}%"><i class="shade"></i><div class="act" data-a="tickle"><div class="face">${pic(a.id, a.look, { hat: op ? "" : st.hat })}<div class="over"></div></div></div><div class="think" hidden></div></div><div class="mirror" hidden></div></div>
+      <div class="tell" role="status"></div><div class="bench"></div><div class="wand"></div>`;
+    sound.voice(s); move(this.big(), [{ transform: "translateY(30px) scale(.7)", opacity: 0 }, { transform: "scale(1.04,.97)", opacity: 1, offset: .6 }, { transform: "none" }], 420);
+    if (op) this["care_" + op](); else this.benchTools(true);
+  },
+  careName(a) { return `<div class="pn">${kindDot(BY[a.id].t)}<span><b>${esc(a.name)}</b><small>${esc(animalName(BY[a.id], a.look))}</small></span></div>${a.hearts ? `<div class="ph"><i>${heartPic}</i>${a.hearts}</div>` : ""}`; },
+  big() { return this.hv.el.querySelector(".act"); },
+  over() { return this.hv.el.querySelector(".face .over"); },
+  mind(html) { const b = this.hv.el.querySelector(".think"); b.hidden = !html; if (html) { b.innerHTML = html; pop(b); } },
+  bench(html) { return this.put(this.hv.el.querySelector(".bench"), html); },
+  // Where a point of the drawing is on the screen just now.
+  where(m) { const b = this.hv.box.getBoundingClientRect(); return [b.left + b.width * m.x, b.top + b.height * m.y]; },
+  sprinkle(x, y, n, colours, cls = "crumb") {
+    if (calm()) return; const o = this.hv.el.getBoundingClientRect();
+    for (let i = 0; i < n; i++) { const d = document.createElement("i"); d.className = cls; d.style.cssText = `left:${x - o.left}px;top:${y - o.top}px;background:${colours[i % colours.length]}`; this.hv.el.append(d); const dx = (Math.random() - .5) * 150; d.animate([{ transform: "none" }, { transform: `translate(${dx * .6}px,-${20 + Math.random() * 50}px)`, offset: .35, easing: "ease-in" }, { transform: `translate(${dx}px,${120 + Math.random() * 90}px) rotate(${dx * 3}deg)`, opacity: 0 }], { duration: 620 + Math.random() * 300, easing: "ease-out" }).onfinish = () => d.remove(); }
+  },
+  twinkle(x, y, holder = this.over()) { if (calm()) return; const e = document.createElement("i"); e.className = "tw"; e.innerHTML = TWINKLE; e.style.cssText = `left:${x * 100}%;top:${y * 100}%`; holder.append(e); e.animate([{ transform: "translate(-50%,-50%) scale(0) rotate(0)" }, { transform: "translate(-50%,-50%) scale(1.15) rotate(40deg)", offset: .45 }, { transform: "translate(-50%,-50%) scale(0) rotate(90deg)" }], 640).onfinish = () => e.remove(); },
+
+  benchTools(hello) {
+    const h = this.hv, a = h.pet, w = this.st.wishes.filter((x) => x.a.uid === a.uid && !x.done).map((x) => x.op), hr = new Date().getHours();
+    this.visit(); h.el.classList.remove("op-teeth"); h.el.querySelector(".mirror").hidden = true; this.over().innerHTML = ""; this.mind(""); h.op = h.tool = null; h.busy = false; h.marks = [];
+    this.bench(WISHES.map((k) => `<button class="use" data-a="use:${k}" style="--c:${TOOLS[k].c[0]};--c2:${TOOLS[k].c[1]}">${tool(TOOLS[k].art)}${k === "teeth" && BIRDY.includes(CARE[a.id].smile) ? "Beak" : TOOLS[k].n}${w.includes(k) ? `<i class="bb">${heartPic}</i>` : ""}</button>`).join(""));
+    this.note(hello ? `${a.name} says ${hr < 12 ? "good morning" : hr < 17 ? "hello" : "good evening"}!` : `What next for ${a.name}?`, hello, BY[a.id]);
+  },
+  do_use(op) { if (this.hv.busy) return; sound.tap(); this["care_" + op](); },
+  do_tickle(_, el) { const h = this.hv; if (h.tool || h.busy || h.op) return; sound.voice(BY[h.pet.id], 1.08); hop(el, el.offsetHeight * .1); },
+
+  // ---------- dinner ----------
+  care_feed() {
+    const h = this.hv, a = h.pet, c = CARE[a.id]; this.visit(); h.op = "feed"; h.eaten = 0; h.box = h.el.querySelector(".face"); h.tool = null;
+    const list = three([c.eats, ...three(c.no.split(" ")).slice(0, 2)]);
+    this.mind(foodPic(c.eats));
+    this.bench(`<div class="fed">${"<i></i>".repeat(3)}</div>${list.map((k) => `<button class="fd" data-a="food:${k}" data-k="${k}" aria-label="${FOODS[k].n}">${foodPic(k)}</button>`).join("")}`);
+    this.note(`${a.name} is hungry. Which food does ${a.name} eat?`, true);
+  },
+  do_food(k, el, e) { if (!e.detail) this.serve(k, el); }, // with a keyboard. Fingers are looked after by grab and drop
+  async serve(k, el) {
+    const h = this.hv, a = h.pet, c = CARE[a.id]; if (h.busy || h.op !== "feed") return; h.busy = true; const here = this.stay();
+    const p = el.querySelector(".food"), r = p.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0] / 200, y: c.mouth[1] / 180 }), dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2, now = getComputedStyle(p).transform;
+    const right = k === c.eats, go = !calm() && p.animate([{ transform: now }, { transform: `translate(${dx}px,${dy}px) scale(${right ? .55 : .8})` }], { duration: 300, easing: "ease-in-out", fill: "forwards" });
+    if (go) await go.finished.catch(() => {}); if (!here()) return;
+    const act = this.big();
+    if (!right) {
+      sound.no(); move(act.firstElementChild, [0, -5, 5, -4, 4, 0].map((d) => ({ translate: `${d}%` })), 520); this.note(`${a.name} doesn't eat ${FOODS[k].n}.`, true);
+      p.style.transform = ""; if (go) { go.cancel(); move(p, [{ transform: `translate(${dx}px,${dy}px) scale(.8)` }, { transform: "none" }], 380); }
+      await wait(420); if (here()) h.busy = false; return;
+    }
+    p.style.visibility = "hidden"; if (go) go.cancel(); p.style.transform = ""; sound.munch(); this.sprinkle(x, y, 9, [FOODS[k].c, "#fff", FOODS[k].c]);
+    move(act, [1, .94, 1.03, .94, 1.03, .96, 1].map((v) => ({ transform: `scale(${2 - v},${v})` })), 620);
+    const dot = h.el.querySelectorAll(".fed i")[h.eaten++]; if (dot) { dot.className = "on"; pop(dot); }
+    await wait(h.eaten < 3 ? 520 : 700); if (!here()) return;
+    if (h.eaten >= 3) return this.cared("feed");
+    p.style.visibility = ""; pop(p); h.busy = false;
+  },
+
+  // ---------- rubbing: a sponge, a shower or a brush over the things that need it ----------
+  // Each mark has a place on the drawing and a number of rubs left. at tells what a rub does.
+  rubbing(o) {
+    const h = this.hv; Object.assign(h, { lx: 0, ly: 0, run: 0, busy: false }, o);
+    this.bench(`<button class="grip" data-a="rub" aria-label="${o.name}">${tool(o.tool)}</button>`);
+    h.wand = h.el.querySelector(".wand"); h.wand.innerHTML = tool(o.tool); h.wand.className = "wand"; h.el.style.setProperty("--bw", h.box.getBoundingClientRect().width * (o.size || 1) + "px");
+  },
+  wandTo(x, y, ms) {
+    const h = this.hv, o = h.el.getBoundingClientRect(), w = h.wand.offsetWidth, [ox, oy] = h.grip, to = `translate(${x - o.left - w * ox}px,${y - o.top - w * oy}px)`;
+    h.wand.classList.add("on"); if (ms && !calm() && h.wand.style.transform) h.wand.animate([{ transform: h.wand.style.transform }, { transform: to }], { duration: ms, easing: "ease-in-out" });
+    h.wand.style.transform = to;
+  },
+  rub(x, y, first) {
+    const h = this.hv, W = h.box.getBoundingClientRect().width, gone = first ? Infinity : Math.hypot(x - h.lx, y - h.ly); h.lx = x; h.ly = y; let any = false;
+    for (const m of h.marks) {
+      if (m.n <= 0) continue; const [mx, my] = this.where(m);
+      if (h.falls ? Math.abs(mx - x) > W * .15 || my < y - W * .05 : Math.hypot(mx - x, my - y) > W * h.reach) continue;
+      any = true; m.run += gone; if (m.run >= W * .1) { m.run = 0; this.rubbed(m); }
+    }
+    if (any && performance.now() > (h.noise || 0)) { h.noise = performance.now() + (h.falls ? 420 : 150); if (h.falls) sound.spray(); else sound.scrub(h.beat = (h.beat || 0) + 1); }
+  },
+  rubbed(m) { const h = this.hv; m.n--; h.rubbed(m); if (!h.busy && h.marks.every((x) => x.n <= 0)) { h.busy = true; h.held = null; h.wand.className = "wand"; clearInterval(h.drops); h.done(); } },
+  // The tool itself, tapped: it does the next one by itself.
+  do_rub(_, el, e) { if (!e.detail) this.rubNext(); },
+  rubNext() { const h = this.hv, m = h.marks.find((x) => x.n > 0); if (!m || h.busy) return; const [x, y] = this.where(m); this.wandTo(x, h.falls ? y - h.box.getBoundingClientRect().height * .25 : y, 200); if (h.falls) sound.spray(); else sound.scrub(1); if (h.falls) this.rain(); this.rubbed(m); clearTimeout(h.rest); h.rest = setTimeout(() => { if (!h.held && h.wand) h.wand.className = "wand"; }, 900); },
+
+  grab(e) {
+    const h = this.hv; if (!h || h.view !== "care" || h.busy || h.held || e.button > 0 || e.target.closest(".tour,.x")) return;
+    const f = e.target.closest(".fd"), o = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 };
+    if (f && h.op === "feed") { h.held = { ...o, food: f.dataset.k, el: f }; f.classList.add("up"); }
+    else if (h.tool) { const g = e.target.closest(".grip"); h.held = { ...o, grip: !!g }; h.run = 0; clearTimeout(h.rest); if (!g) { this.wandTo(o.x, o.y); this.rub(o.x, o.y, true); if (h.falls && h.held) this.rains(); } }
+    else return;
+    try { h.el.setPointerCapture(e.pointerId); } catch (x) { /* the finger has gone already */ }
+  },
+  drag(e) {
+    const h = this.hv, g = h && h.held; if (!g || g.id !== e.pointerId) return;
+    g.far = Math.max(g.far, Math.hypot(e.clientX - g.x, e.clientY - g.y)); g.now = [e.clientX, e.clientY];
+    if (g.food) { g.el.querySelector(".food").style.transform = `translate(${e.clientX - g.x}px,${e.clientY - g.y}px) scale(1.12)`; return; }
+    if (g.grip && g.far < 12) return;
+    if (g.grip) { g.grip = false; h.el.querySelector(".grip").classList.add("out"); if (h.falls) this.rains(); h.lx = e.clientX; h.ly = e.clientY; }
+    this.wandTo(e.clientX, e.clientY); this.rub(e.clientX, e.clientY);
+  },
+  drop(e) {
+    const h = this.hv, g = h && h.held; if (!g || g.id !== e.pointerId) return; h.held = null;
+    if (g.food) {
+      g.el.classList.remove("up"); const p = g.el.querySelector(".food"), c = CARE[h.pet.id], b = h.box.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0] / 200, y: c.mouth[1] / 180 });
+      if (g.far < 12 || Math.hypot(e.clientX - x, e.clientY - y) < b.width * .3 || (e.clientX > b.left && e.clientX < b.right && e.clientY > b.top && e.clientY < b.bottom)) return this.serve(g.food, g.el);
+      const from = p.style.transform; p.style.transform = ""; move(p, [{ transform: from }, { transform: "none" }], 260); return;
+    }
+    clearInterval(h.drops); const k = h.el.querySelector(".grip"); if (k) k.classList.remove("out");
+    if (g.grip && e.type === "pointerup") return this.rubNext();
+    h.rest = setTimeout(() => { if (!h.held && h.wand) h.wand.className = "wand"; }, 700);
+  },
+  rain() { const h = this.hv; if (calm() || !h.wand) return; const b = h.wand.getBoundingClientRect(), o = h.el.getBoundingClientRect(); for (let i = 0; i < 3; i++) { const d = document.createElement("i"); d.className = "drip"; d.style.cssText = `left:${b.left - o.left + b.width * (.12 + Math.random() * .5)}px;top:${b.top - o.top + b.height * .75}px`; h.el.append(d); d.animate([{ transform: "none", opacity: .95 }, { transform: `translate(-14px,${h.box.offsetHeight * .5}px)`, opacity: .2 }], { duration: 430, easing: "ease-in" }).onfinish = () => d.remove(); } },
+  rains() { const h = this.hv; clearInterval(h.drops); this.rain(); h.drops = setInterval(() => this.rain(), 75); },
+  speck(cls, html, m, holder = this.over()) { const e = document.createElement("i"); e.className = cls; e.innerHTML = html; e.style.cssText = `left:${m.x * 100}%;top:${m.y * 100}%`; holder.append(e); return e; },
+
+  // ---------- bath time ----------
+  care_wash() {
+    const h = this.hv, a = h.pet, box = h.el.querySelector(".face"); this.visit(); h.op = "wash"; this.mind(""); this.over().innerHTML = "";
+    const marks = places(CARE[a.id].mud).map(([x, y]) => ({ x: x / 200, y: y / 180, n: 3, run: 0 })); for (const m of marks) m.el = this.speck("mud", MUD, m);
+    this.rubbing({ box, marks, tool: SPONGE, name: "Sponge", grip: [.5, .5], reach: .1, falls: false,
+      rubbed: (m) => { m.el.style.opacity = m.n / 3; if (m.n) { if (!m.foam) { m.foam = this.speck("foam", FOAM, { x: m.x + .015, y: m.y - .01 }); m.foam.style.opacity = .9; pop(m.foam.firstElementChild); } else wobble(m.foam.firstElementChild, 12); } else { m.el.remove(); sound.bubble(); pop(m.foam && m.foam.firstElementChild); } },
+      done: () => { this.note("Now rinse off the bubbles.", true); this.rinse(marks); } });
+    this.note(`${a.name} is all muddy! Rub it off.`, true);
+  },
+  rinse(was) {
+    const marks = was.map((m) => ({ x: m.x, y: m.y, n: 2, run: 0, el: m.foam }));
+    this.rubbing({ box: this.hv.box, marks, tool: SHOWER, name: "Shower", grip: [.47, .34], falls: true,
+      rubbed: (m) => { if (m.n) return void (m.el.style.opacity = .55); const e = m.el; if (calm()) return e.remove(); e.animate([{ translate: "0 0", opacity: .6 }, { translate: "0 60px", opacity: 0 }], { duration: 420, easing: "ease-in" }).onfinish = () => e.remove(); },
+      done: async () => {
+        const act = this.big(), here = this.stay(); sound.whoosh(); wobble(act, 6); const b = act.getBoundingClientRect(); this.sprinkle(b.left + b.width / 2, b.top + b.height * .4, 16, ["#bfeaf9", "#7fd6f2"], "drip");
+        await wait(420); if (!here()) return; wobble(act, 5); sound.trick(); marks.slice(0, 5).forEach((m, i) => setTimeout(() => here() && this.twinkle(m.x, m.y), i * 110));
+        await wait(600); if (here()) this.cared("wash");
+      } });
+  },
+
+  // ---------- teeth ----------
+  care_teeth() {
+    const h = this.hv, a = h.pet, s = BY[a.id], c = coat(s, a.look), m = mouthOf(s); this.visit(); h.op = "teeth"; this.mind(""); h.el.classList.add("op-teeth");
+    const mir = h.el.querySelector(".mirror"); mir.hidden = false; mir.innerHTML = `<div class="glass"><svg viewBox="0 0 400 300" style="--a:${c[0]};--b:${c[1]};--c:${c[2]};--d:${c[3]}" aria-hidden="true">${m.art}</svg><div class="over"></div></div>`; pop(mir.firstElementChild);
+    const glass = mir.firstElementChild, over = glass.lastElementChild, teeth = glass.querySelectorAll(".tooth"), marks = m.at.map(([x, y], i) => ({ x: x / 400, y: y / 300, n: 3, run: 0, i })); for (const k of marks) k.el = this.speck("bug", bugPic(k.i), k, over);
+    this.rubbing({ box: glass, marks, tool: BRUSH, name: "Toothbrush", grip: [.27, .22], reach: .085, falls: false, size: 1.55,
+      rubbed: (k) => {
+        const t = teeth[k.i], f = t && t.querySelector(".film"); if (f) f.style.opacity = k.n / 3 * .9;
+        if (k.n) { if (!k.foam) { k.foam = this.speck("foam", FOAM, { x: k.x, y: k.y + .02 }, over); over.prepend(k.foam); } wobble(k.el.firstElementChild, 14); return; }
+        sound.giggle(k.i); const e = k.el, d = k.x < .5 ? -1 : 1; if (calm()) return e.remove();
+        e.animate([{ translate: "0 0" }, { translate: `${d * 60}px -90px`, rotate: `${d * 160}deg`, offset: .45, easing: "ease-in" }, { translate: `${d * 150}px 220px`, rotate: `${d * 420}deg`, opacity: 0 }], { duration: 760, easing: "ease-out" }).onfinish = () => e.remove();
+      },
+      done: () => { this.note("Now a big rinse.", true); this.gargle(marks, over); } });
+    this.note(CARE[a.id].shine, true, s);
+  },
+  gargle(marks, over) {
+    const h = this.hv; let sipped = false;
+    this.rubbing({ box: h.box, marks: [{ x: .5, y: .62, n: 1, run: 0 }], tool: GLASS, name: "Glass of water", grip: [.5, .4], reach: .45, falls: false, size: .95, rubbed: () => {},
+      done: async () => {
+        if (sipped) return; sipped = true; const here = this.stay(); sound.swish(); const w = document.createElement("div"); w.className = "wave"; over.append(w);
+        const up = !calm() && w.animate([{ transform: "none" }, { transform: "translateY(-62%) rotate(3deg)", offset: .3 }, { transform: "translateY(-56%) rotate(-3deg)", offset: .5 }, { transform: "translateY(-62%) rotate(3deg)", offset: .7 }, { transform: "none" }], { duration: 1300, easing: "ease-in-out" });
+        await wait(560); marks.forEach((k) => k.foam && k.foam.remove()); if (up) await up.finished.catch(() => {}); w.remove(); if (!here()) return;
+        sound.trick(); marks.forEach((k, i) => setTimeout(() => here() && this.twinkle(k.x, k.y, over), i * 80)); await wait(marks.length * 80 + 350);
+        if (here()) this.cared("teeth");
+      } });
+  },
+
+  // ---------- all done ----------
+  async cared(op) {
+    const h = this.hv, st = this.st, a = h.pet, s = BY[a.id], c = CARE[a.id], w = st.wishes.find((x) => x.a.uid === a.uid && x.op === op && !x.done), own = st.own(op), n = w ? (own.done ? 2 : 1) : 0, here = this.stay();
+    h.busy = true; h.tool = null; this.bench(""); this.mind(n ? `<span style="color:#ee4058;width:1.3em">${heartPic}</span>` : "");
+    const act = this.big(); for (const i of [0, 1]) setTimeout(() => here() && hop(act, act.offsetHeight * .12), i * 480);
+    sound.heart(); setTimeout(() => here() && sound.voice(s, 1.06), 380); this.party(false);
+    const more = own.done && n ? " You did yours today too, so that's two hearts!" : op === "teeth" && own.any && !own.done ? " Now it's your turn to brush!" : "", t = { feed: `Yum! ${c.say}`, wash: "All clean! Thank you.", teeth: "So shiny! Thank you." }[op] + more;
+    this.note(t, true, s);
+    const plate = h.el.querySelector(".plate"), saved = n ? st.ask("care", { id: a.uid, note: op, stars: n }) : null;
+    if (n) { const r = await Promise.all([saved, flyStars(this.layer(), h.el.querySelector(".think"), plate, n, () => {}, heartPic)]); if (!r[0].ok) this.toast(r[0].message); if (!here()) return; if (r[0].ok) { this.put(plate, this.careName({ ...a, hearts: a.hearts + n })); pop(plate.querySelector(".ph")); } }
+    await wait(1700); for (let i = 0; i < 65 && here() && talk.busy; i++) await wait(100);
+    if (!here()) return; // gone somewhere else in the meantime
+    if (n) this.homeAgain(a, n); else this.benchTools();
+  },
+  // Back to the land, where the hearts go into the row at the top.
+  async homeAgain(a, n) {
+    const h = this.hv, st = this.st; h.wait = n; this.landView(); const here = this.stay(); await wait(350); if (!here()) { h.wait = 0; return; }
+    const e = this.petEl(a.uid); if (!e) { h.wait = 0; return this.drawHaven(); } hop(e, 18);
+    await flyStars(this.layer(), e, h.el.querySelector(".meter"), n, () => { h.wait = Math.max(0, h.wait - 1); if (!here()) return; this.drawHaven(); hop(h.el.querySelector(".meter"), 6); }, heartPic);
+    h.wait = 0; await wait(n * 110 + 200); if (!here()) return; this.drawHaven();
+    const g = st.garden, all = st.wishes.every((w) => w.done);
+    if (all) { sound.tada(); this.party(true); h.el.querySelectorAll(".pet .an").forEach((x, i) => setTimeout(() => hop(x, 22), i * 60)); }
+    if (g.gifts) { setTimeout(() => here() && wobble(h.el.querySelector(".meter .gf"), 10), 300); this.note(`${all ? "Everyone is happy! And look" : "Look"}, a present for the sanctuary. Tap it!`, true); }
+    else if (all) this.note(`Everyone is happy today. Well done, ${this.cfg.child}!`, true);
+    else { const next = st.wishes.find((w) => !w.done); this.note(`${next.a.name} would like something too.`, true); }
+  },
+});
+
+// ---------- how to play ----------
+// Two short lessons in pictures, one for looking after the animals and one for battles. In each step a hand
+// shows what to do while one slow line says it. A step plays three times and then keeps still.
+const put = (x, y, w, html, cls = "") => `<div class="${cls}" style="left:${x}%;top:${y}%;width:${w}%">${html}</div>`;
+const hand = (x, y) => put(x, y, 11, HAND, "hd");
+const heartsRow = (n, w = 4.6) => `<div style="display:flex;gap:4%;color:#ee4058">${Array.from({ length: n }, () => `<i class="hh" style="display:block;flex:1">${heartPic}</i>`).join("")}</div>`;
+const tile = (html = "") => `<div style="background:rgba(255,255,255,.92);border-radius:32%;aspect-ratio:1;display:grid;place-items:center;box-shadow:0 3px 0 rgba(20,50,30,.2)"><div style="width:78%">${html}</div></div>`;
+// a thought, with its two little dots on the side of whoever thinks it: 1 = down to the left, -1 = down to the right
+const thought = (html, side = 1) => `<div style="position:relative">${tile(html)}${[[22, -8, -19], [13, -20, -32]].map(([w, x, y]) => `<i style="position:absolute;width:${w}%;aspect-ratio:1;border-radius:50%;background:#fff;${side > 0 ? "left" : "right"}:${x}%;bottom:${y}%"></i>`).join("")}</div>`;
+// Moves something from place to place over the picture. Each stop is [across, down, scale, when].
+function glide(ts, el, stops, ms) {
+  const r = ts.getBoundingClientRect(); if (!el || calm()) return wait(ms);
+  return el.animate(stops.map(([x, y, s = 1, offset]) => ({ transform: `translate(${(x / 100 * r.width).toFixed(1)}px,${(y / 100 * r.height).toFixed(1)}px) scale(${s})`, easing: "ease-in-out", ...(offset == null ? {} : { offset }) })), { duration: ms, fill: "forwards" }).finished.catch(() => {});
+}
+const TOURS = {
+  care: (p) => {
+    const a = p.st.buddy, s = BY[a.id], c = CARE[a.id], k = coat(s, a.look), me = pic(a.id, a.look), m = mouthOf(s), w = 46, x0 = 14, y0 = 14, H = w * .9 * 16 / 9, head = [x0 + s.hat[0] / 200 * w, y0 + s.hat[1] / 180 * H], mouth = [x0 + c.mouth[0] / 200 * w, y0 + c.mouth[1] / 180 * H];
+    const foods = [c.no.split(" ")[0], c.eats, c.no.split(" ")[1]], mud = places(c.mud).slice(0, 5);
+    return [
+      { say: "This is where your animals live. Tap a thought bubble to see what they would like.", art: put(x0 - 6, y0 + 4, w, me) + put(58, 7, 16, thought(foodPic(c.eats)), "th1") + hand(82, 76),
+        film: async (ts, $) => { const to = [66 - 82, 28 - 76]; await glide(ts, $(".hd"), [[0, 0], [...to, 1, .6], [...to, .84, .75], [...to, 1]], 1900); hop($(".th1"), 10); hop($(".an"), 14); await wait(900); } },
+      { say: "Give them the food in the bubble. Drag it, or just tap it.", art: put(4, y0 + 4, w, me) + put(52, 6, 14, thought(foodPic(c.eats))) + foods.map((_, i) => put(56 + i * 14.5, 66, 12.5, tile())).join("") + foods.map((f, i) => put(57.3 + i * 14.5, 68.4, 9.9, foodPic(f), "f" + i)).join("") + hand(76, 82),
+        film: async (ts, $) => { const to = [mouth[0] - 10 - 76.8, mouth[1] + 4 - 77]; $(".f1").style.opacity = 1; await glide(ts, $(".hd"), [[0, 0], [-2, -4, .85]], 700); await Promise.all([glide(ts, $(".hd"), [[-2, -4, .85], [to[0] - 1, to[1] + 2, .85]], 1300), glide(ts, $(".f1"), [[0, 0], [to[0], to[1], .8]], 1300)]); $(".f1").style.opacity = 0; hop($(".an"), 10); await wait(900); glide(ts, $(".f1"), [[0, 0], [0, 0]], 1); $(".f1").style.opacity = 1; await wait(200); } },
+      { say: "Rub off the mud with the sponge. Then rinse with the shower.", art: put(26, y0, w, me) + mud.map(([x, y], i) => put(26 + (x - 14) / 200 * w, y0 + (y - 14) / 180 * H, 7, MUD, "m" + i) + put(26 + (x - 17) / 200 * w, y0 + (y - 17) / 180 * H, 8.4, FOAM, "o" + i)).join("") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "sh") + hand(82, 60),
+        film: async (ts, $) => {
+          const go = mud.map(([x, y]) => [26 + x / 200 * w - 83, y0 + y / 180 * H - 52]), show = (q, v) => { const e = $(q); if (e) e.style.opacity = v; }; mud.forEach((_, i) => { show(".m" + i, 1); show(".o" + i, 0); }); show(".sp", 1); show(".sh", 0);
+          const stops = [[0, 0], ...go.flatMap(([x, y]) => [[x - 3, y], [x + 3, y - 2], [x, y]]), [0, 0]]; go.forEach((_, i) => setTimeout(() => { show(".m" + i, 0); show(".o" + i, .9); if ($(".o" + i)) pop($(".o" + i)); }, 3400 * ((i * 3 + 3) / (stops.length - 1))));
+          await Promise.all([glide(ts, $(".sp"), stops, 3400), glide(ts, $(".hd"), stops, 3400)]); await wait(300);
+          show(".sp", 0); show(".sh", 1); const by = [...mud.keys()].sort((a, b) => mud[a][0] - mud[b][0]), rinse = [[0, 0], [26 + w * .8 - 84, -20], [26 + w * .1 - 84, -20], [0, 0]]; by.reverse().forEach((i, n) => setTimeout(() => { const e = $(".o" + i); if (e && e.style.opacity > 0) { move(e, [{ transform: "none", opacity: .9 }, { transform: "translateY(26px)", opacity: 0 }], 380); e.style.opacity = 0; } }, 900 + n * 260));
+          await Promise.all([glide(ts, $(".sh"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(700); } },
+      { say: BIRDY.includes(c.smile) ? "Polish the beak until it shines. Birds have no teeth!" : "Brush every tooth until it shines.", art: `<div style="left:20%;top:9%;width:60%;height:80%;border-radius:9%/12%;overflow:hidden;border:1.2cqw solid #9adcf5"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;--a:${k[0]};--b:${k[1]};--c:${k[2]};--d:${k[3]}" aria-hidden="true">${m.art}</svg></div>` + m.at.map(([x, y], i) => put(21.2 + x / 400 * 57.6 - 3.4, 11.1 + y / 300 * 75.8 - 6, 6.8, bugPic(i), "g" + i)).join("") + put(80, 50, 17, tool(BRUSH), "br"),
+        film: async (ts, $) => {
+          const all = ts.querySelectorAll(".film"), at = m.at.map(([x, y]) => [21.2 + x / 400 * 57.6 - 84.5, 11.1 + y / 300 * 75.8 - 57]), stops = [[0, 0], ...at.flatMap(([x, y]) => [[x - 1.5, y + 1], [x + 1.5, y]]), [0, 0]]; all.forEach((f) => { f.style.opacity = .9; }); m.at.forEach((_, i) => { $(".g" + i).style.opacity = 1; });
+          m.at.forEach((_, i) => setTimeout(() => { const e = $(".g" + i); if (!e) return; move(e, [{ transform: "none", opacity: 1 }, { transform: `translate(${i % 2 ? 30 : -30}px,-40px) rotate(120deg)`, opacity: 0 }], 420); e.style.opacity = 0; if (all[i]) all[i].style.opacity = 0; }, 3600 * ((i * 2 + 2) / (stops.length - 1))));
+          await glide(ts, $(".br"), stops, 3600); await wait(900); } },
+      { say: "Happy animals give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 10, 44, heartsRow(p.cfg.gift_every)) + put(52, 3, 15, GIFT, "gi") + put(7, 34, 34, me) + put(48, 28, 36, thingPic("apple"), "tr") + hand(84, 78),
+        film: async (ts, $) => {
+          const hs = [...ts.querySelectorAll(".hh")]; hs.forEach((e) => { e.style.opacity = .2; }); $(".tr").style.opacity = 0;
+          hop($(".an"), 16); for (const e of hs) { e.style.opacity = 1; pop(e); await wait(230); } wobble($(".gi"), 12); await glide(ts, $(".hd"), [[0, 0], [58 - 84, 20 - 78, 1, .7], [58 - 84, 20 - 78, .82, .85], [58 - 84, 20 - 78]], 1500);
+          const t = $(".tr"); if (!t) return; t.style.opacity = 1; hop($(".an"), 14); move(t.firstElementChild, [{ transform: "scale(.1)" }, { transform: "scale(1.12,.92)", offset: .6 }, { transform: "none" }], 560); await wait(1300); } },
+    ];
+  },
+  battle: (p) => {
+    const a = p.st.buddy, f = p.arena ? p.arena.foe : { id: "kiwi", look: 0 }, me = put(5, 24, 36, pic(a.id, a.look), "me1"), it = put(59, 24, 36, `<div style="transform:scaleX(-1)">${pic(f.id, f.look)}</div>`, "it1");
+    const big = (m, x, y, w = 13, cls = "") => put(x, y, w, `<div style="aspect-ratio:1;border-radius:26%;background:${MOVES[m].c[0]};color:#fff;display:grid;place-items:center;box-shadow:0 4px 0 ${MOVES[m].c[1]}"><div style="width:70%">${moveIcon(m)}</div></div>`, cls);
+    const strong = put(47, 5, 14, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1), "th1");
+    return [
+      { say: "It's only a game, and nobody gets hurt. When the hearts run out, it's time for a nap.", art: me + it + put(12, 8, 22, heartsRow(5)) + put(66, 8, 22, heartsRow(5), "h2"),
+        film: async (ts, $) => {
+          const hs = [...ts.querySelectorAll(".h2 .hh")], eyes = (nap) => { const o = $(".it1 .eo"), c = $(".it1 .ec"); if (o && c) { o.style.display = nap ? "none" : ""; c.style.display = nap ? "block" : ""; } }; hs.forEach((e) => { e.style.opacity = 1; }); eyes(false); $(".it1").style.transform = ""; await wait(500);
+          for (const e of hs.reverse()) { hop($(".me1"), 8); move(e, [{ transform: "scale(1.8)" }, { transform: "none" }], 260); e.style.opacity = .2; await wait(420); } eyes(true); const n = $(".it1"); if (n) { n.style.transformOrigin = "50% 95%"; n.style.transition = "transform .5s"; n.style.transform = "scale(1.05,.86)"; } await wait(1700); } },
+      { say: "The bubble shows what the visitor is going to do.", art: me + it + strong + hand(78, 78),
+        film: async (ts, $) => { pop($(".th1")); await wait(300); await glide(ts, $(".hd"), [[0, 0], [54 - 78, 28 - 78, 1, .65], [54 - 78, 28 - 78, .86, .8], [54 - 78, 28 - 78]], 1700); hop($(".th1"), 10); await wait(900); } },
+      { say: "Fast beats strong. Clever beats fast. Strong beats clever.", art: [1, 2, 0].map((m, i) => big(m, 22, 6 + i * 31, 14, "a" + i) + put(41, 15 + i * 31, 18, `<div style="text-align:center;font-weight:700;font-size:4.4cqw;color:#21382f;background:rgba(255,255,255,.88);border-radius:99px">beats</div>`) + big(beatenMove(m), 64, 6 + i * 31, 14, "b" + i)).join(""),
+        film: async (ts, $) => { for (const i of [0, 1, 2]) { const x = $(".a" + i), y = $(".b" + i); if (!x) return; hop(x, 14); await wait(420); move(y, [{ transform: "none" }, { transform: "rotate(-14deg) scale(.7)", opacity: .45, offset: .5 }, { transform: "none", opacity: 1 }], 1100); await wait(1500); } } },
+      { say: "So press the one that beats it!", art: put(59, 8, 32, `<div style="transform:scaleX(-1)">${pic(f.id, f.look)}</div>`, "it1") + put(46, 5, 13, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1)) + put(8, 8, 32, pic(a.id, a.look), "me1") + [0, 1, 2].map((m) => big(m, 22 + m * 21, 68, 14, "k" + m)).join("") + hand(82, 84),
+        film: async (ts, $) => { await glide(ts, $(".hd"), [[0, 0], [48 - 82, 80 - 84, 1, .7], [48 - 82, 80 - 84, .82, .85], [48 - 82, 80 - 84]], 1600); hop($(".k1"), 10); glide(ts, $(".me1"), [[0, 0], [22, 0, 1.04, .45], [16, 0, 1, .55], [0, 0]], 1100); await wait(480); shake($(".it1")); await wait(1500); } },
+      { say: "After three turns your special lights up. It always works!", art: me + it + put(38, 66, 24, `<div class="sp1" style="border-radius:20px;background:rgba(255,255,255,.7);padding:6% 10%;display:grid;gap:8px;justify-items:center;color:#3b2a00;box-shadow:0 4px 0 rgba(20,50,30,.2)"><div style="width:44%">${kindIcon(BY[a.id].t).replace("<svg ", '<svg style="width:100%;height:auto" ')}</div><span class="pips">${"<i></i>".repeat(3)}</span></div>`) + hand(80, 82),
+        film: async (ts, $) => { const b = $(".sp1"), d = [...ts.querySelectorAll(".pips i")]; b.style.background = "rgba(255,255,255,.7)"; d.forEach((i) => { i.style.background = ""; }); for (const i of d) { await wait(420); i.style.background = "#b8660a"; pop(i); } b.style.background = "linear-gradient(#ffe07a,#ffb62e)"; wobble(b, 4); await glide(ts, $(".hd"), [[0, 0], [52 - 80, 82 - 82, 1, .7], [52 - 80, 82 - 82, .82, .85], [52 - 80, 82 - 82]], 1400); hop($(".me1"), 16); shake($(".it1")); await wait(1300); } },
+    ];
+  },
+};
+
+Object.assign(Page.prototype, {
+  do_tour(name) {
+    const box = name === "care" ? this.hv && this.hv.el : this.arena && this.arena.d.querySelector(".ring"); if (!box || this.touring) return;
+    const t = this.touring = { name, steps: TOURS[name](this), i: 0, el: document.createElement("div") };
+    t.el.className = "tour"; t.el.innerHTML = `<div class="tc"><button class="x" data-a="tourend" aria-label="Close">${ic("x")}</button><div class="ts"></div><p role="status"></p><div class="tn"><button class="btn" data-a="tourstep:-1" aria-label="Back">${ic("back")}</button><div class="dots">${t.steps.map(() => "<i></i>").join("")}</div><button class="btn go" data-a="tourstep:1"></button></div></div>`;
+    box.append(t.el); pop(t.el.firstElementChild); this.tourShow();
+  },
+  async tourShow() {
+    const t = this.touring, s = t.steps[t.i], n = t.turn = (t.turn || 0) + 1, last = t.i === t.steps.length - 1, ts = t.el.querySelector(".ts"), $ = (q) => ts.querySelector(q), live = () => this.touring === t && t.turn === n && t.el.isConnected;
+    ts.innerHTML = s.art; t.el.querySelector("p").textContent = s.say; t.el.querySelectorAll(".dots i").forEach((d, i) => d.classList.toggle("f", i <= t.i));
+    const [back, , go] = t.el.querySelector(".tn").children; back.style.visibility = t.i ? "" : "hidden"; go.innerHTML = last ? ic("ok") : ic("back").replace("<svg ", '<svg style="transform:scaleX(-1)" '); go.setAttribute("aria-label", last ? "Let's play" : "Next");
+    say(s.say);
+    for (let i = 0; i < 3; i++) { await wait(450); if (!live()) return; try { await s.film(ts, $); } catch (e) { if (live()) console.warn("animal-stars", e); return; } if (!live()) return; }
+    hop(go, 10);
+  },
+  do_tourstep(d) { const t = this.touring; if (!t) return; sound.tap(); t.i += +d; if (t.i >= t.steps.length) return this.do_tourend(); t.i = Math.max(0, t.i); this.tourShow(); },
+  do_tourend() {
+    const t = this.touring; if (!t) return; this.touring = null; talk.stop(); memo.set("tour/" + t.name, "1"); t.el.remove();
+    if (t.name === "care" && this.hv && this.hv.view === "land") this.greet(); else if (t.name === "battle" && this.arena) this.pickView(true);
+  },
+});
+
+Object.assign(Page.prototype, {
+  // ---------- the album ----------
+  // The list is fetched once. Until it is here, or if the album's to-do list is missing, the page goes on without an album.
+  loadAlbum() {
+    const c = this.cfg.album; this.al = null; if (!c) return;
+    albumFrom(c.list, this.cfg.seed || this.cfg.prefix).then((al) => { if (this.cfg.album === c) { this.al = al; this.changed(); } }).catch((e) => console.warn("animal-stars", "the album's list won't load", e));
+  },
+  drawTile() {
+    const st = this.st, al = this.al, on = !!(al && st.got.album && st.h.states[st.id.album]), p = on ? st.pack(al) : null, all = this.root.querySelectorAll(".atile");
+    const html = on ? `<span class="dp">${PACKET(p.next ? p.next.r : 1)}${p.waiting > 1 ? `<i class="waitn">${p.waiting}</i>` : ""}</span><span class="dt"><b>${esc(al.name)}</b>${p.ready || !p.next ? "" : `<span class="bar"><i style="transform:scaleX(${p.part})"></i></span>`}<small>${p.ready ? "Open a packet!" : p.next ? `${p.left} ${STAR} to a packet` : "You found them all!"}</small></span><span class="dn">${st.album.length} of ${al.cards.length}</span>` : "";
+    const more = on && this.packs != null && p.waiting > this.packs; if (on) this.packs = p.waiting;
+    all.forEach((e) => { e.hidden = !on; e.classList.toggle("hot", !!(p && p.ready)); if (more) setTimeout(() => wobble(e, 3), 900); e.setAttribute("aria-label", on ? `${al.name}. ${p.ready ? plural(p.waiting, "packet") + " to open" : `${st.album.length} of ${al.cards.length} found`}` : ""); this.put(e, html); });
+    if (this.bookOf && on) this.redrawAlbum();
+  },
+  do_tile() { sound.tap(); if (this.st.pack(this.al).ready) this.openPacket(); else this.openAlbum(); },
+
+  // ---------- opening a packet ----------
+  openPacket() {
+    const p = this.st.pack(this.al); if (!p.ready || this.packing) return;
+    const me = this.packing = { ...p, taps: 0 }; sound.star(1);
+    // The picture is asked for now, so that it is there when the packet opens.
+    const src = /src="([^"]+)"/.exec(photo(this.al, p.next, true)); if (src) { const i = new Image(); i.referrerPolicy = "no-referrer"; i.src = src[1].replace(/&amp;/g, "&"); }
+    this.dialog(`<div class="hatch unpack"><div class="say">Tap the packet!</div><button class="packbox" data-a="rip" aria-label="Tap the packet">${PACKET(p.next.r)}</button><div class="names"><button class="chip" data-a="album">${ic("book")}My album</button></div></div>`, "clear", () => { if (this.packing === me) this.packing = null; });
+    wobble(this.top().querySelector(".packbox"), 7);
+  },
+  async do_rip(_, el) {
+    const g = this.packing; if (!g || g.taps >= 3) return;
+    g.taps++; sound.rip(); el.innerHTML = PACKET(g.next.r, g.taps); wobble(el, 4 + g.taps * 2);
+    const L = this.layer(), r = el.getBoundingClientRect(), o = L.getBoundingClientRect(); burst(L, r.left + r.width / 2 - o.left, r.top + r.height * .2 - o.top, 5 + g.taps * 3, .45);
+    if (g.taps < 3) return;
+    const d = this.top(), al = this.al, c = g.next, box = d.querySelector(".unpack"); d.querySelector(".names").style.visibility = "hidden";
+    const [res] = await Promise.all([this.st.ask("packet", { note: c.n, animal: { no: c.no, n: g.n } }), wait(620)]);
+    if (!d.open) return;
+    if (!res.ok) { d.close(); return this.toast(res.gone ? "Somebody opened it already!" : res.message); }
+    (c.r > 2 ? sound.rare : sound.tada).call(sound);
+    const wow = ["", "", "", "a rare one", "a legendary one"][c.r], more = g.waiting > 1;
+    box.innerHTML = `<div class="say">${wow ? `Wow, ${wow}!` : "You found a new one!"}</div><div class="side-by"><div class="flip still">${foundCard(al, c, { found: isoDay() }, new Set(this.st.album.map((a) => a.no)))}<div class="back cover" style="--k:${FOIL[c.r][0]};--k2:#fffdf5"><div>${STAR}</div></div></div><div class="tray" style="visibility:hidden"><button class="btn go" data-a="keep:${c.no}">Put it in my album</button>${more ? `<button class="btn" data-a="nextpack">Open another packet</button>` : ""}</div></div>`;
+    const card = box.querySelector(".acard"), cover = box.querySelector(".cover"), tray = box.querySelector(".tray");
+    // The picture is never moved or changed: the cover comes in on top, and is then lifted away from it.
+    card.style.visibility = "hidden"; this.party(true);
+    if (!calm()) { await cover.animate([{ transform: "scale(.2) rotate(-14deg)", opacity: 0 }, { transform: "scale(1.04)", opacity: 1, offset: .7 }, { transform: "none" }], { duration: 480, easing: "ease-out" }).finished; await wait(260); }
+    card.style.visibility = "";
+    if (!calm()) await cover.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-46px) rotate(-7deg)", opacity: 0 }], { duration: 360, easing: "ease-in" }).finished;
+    cover.remove(); tray.style.visibility = ""; pop(tray);
+    if (d.open) say(`You found ${c.say || c.n}!${wow ? ` That's ${wow}!` : ""}`);
+  },
+  // Waits for the house to have written the last one down.
+  async noted(n) { for (let i = 0; i < 20 && !this.st.album.some((a) => a.n === n); i++) await wait(120); },
+  async do_keep(no) { const g = this.packing; sound.star(3); this.do_close(); if (g) await this.noted(g.n); this.openAlbum(int(no)); },
+  async do_nextpack() { const g = this.packing; this.do_close(); this.packing = null; if (g) await this.noted(g.n); if (!this.top()) this.openPacket(); },
+
+  // ---------- looking through it ----------
+  do_album() { sound.tap(); const d = this.top(); if (d) this.do_close(); this.openAlbum(); },
+  do_packet() { this.do_close(); this.openPacket(); },
+  albumHtml(mark) {
+    const st = this.st, al = this.al, got = new Map(st.album.map((a) => [a.no, a])), n = al.cards.length, p = st.pack(al), per = Math.max(1, Math.floor(n / al.pages));
+    const slot = (c) => (got.has(c.no) ? `<button class="slot${mark === c.no ? " mark" : ""}" data-a="found:${c.no}" aria-label="${esc(c.n)}" style="--k:${tint(al, c)};--rc:${RARITY[c.r].c}"><small>${c.no}</small>${gems(c.r)}${photo(al, c, false, true)}<b>${esc(c.n)}</b></button>` : `<button class="slot no" data-a="hunt:${c.no}" aria-label="Number ${c.no}, not found yet"><small>${c.no}</small><i>?</i></button>`);
+    const block = (title, list, note) => `<h3>${title}<span>${note || `${list.filter((c) => got.has(c.no)).length} of ${list.length}`}</span></h3><div class="slots">${list.map(slot).join("")}</div>`;
+    const pages = Array.from({ length: Math.min(al.pages, n) }, (_, i) => al.cards.slice(i * per, i === al.pages - 1 ? n : (i + 1) * per)).filter((l) => l.length);
+    const last = [...st.album].reverse().slice(0, 6).map((a) => al.by.get(a.no)).filter(Boolean);
+    const bar = p.ready ? `<button class="next" data-a="packet">${PACKET(p.next.r)}<span><b>Open a packet!</b><small>${p.waiting > 1 ? `${p.waiting} are waiting` : "It's ready for you"}</small></span></button>`
+      : p.next ? `<div class="next">${PACKET(p.next.r)}<span>The next packet<span class="bar"><i style="transform:scaleX(${p.part})"></i></span><small>${p.left} ${STAR} to go</small></span></div>` : "";
+    return `<div class="vault album">${closeX}<h2>My ${esc(al.name)}</h2><p>${got.size ? `${got.size} of ${n} found. Tap one to see its card.` : "Open a packet to find your first one."}</p>${bar}
+      <div class="kinds">${[1, 2, 3, 4].map((r) => { const l = al.cards.filter((c) => c.r === r); return l.length ? `<span style="color:${RARITY[r].c}">${gems(r)}<span style="color:var(--ink)">${RARITY[r].n} ${l.filter((c) => got.has(c.no)).length} of ${l.length}</span></span>` : ""; }).join("")}</div>
+      ${last.length ? block("Newest", last, " ") : ""}${pages.map((l, i) => block(pages.length > 1 ? `Page ${i + 1}` : "The album", l)).join("")}
+      ${al.picture && al.credit ? `<p class="cr">${esc(al.credit)}</p>` : ""}</div>`;
+  },
+  openAlbum(mark) {
+    if (!this.al || this.bookOf) return;
+    this.bookOf = this.dialog(this.albumHtml(mark), "sheet", () => { this.bookOf = null; }); this.bookOf.mark = mark; this.bookOf.seen = this.albumNow(); this.lookOut(this.bookOf);
+  },
+  albumNow() { return this.st.album.length + "/" + this.st.earned; },
+  // Only the pictures on the screen are asked for, once the page has stopped there.
+  lookOut(d) {
+    if (d.eye) d.eye.disconnect();
+    const near = new Set(), had = d.had = d.had || new Set(); let t;
+    const eye = d.eye = new IntersectionObserver((l) => {
+      for (const e of l) near[e.isIntersecting ? "add" : "delete"](e.target);
+      clearTimeout(t); t = setTimeout(() => { if (d.open) for (const i of near) { eye.unobserve(i); had.add(i.src = i.dataset.src); } near.clear(); }, 150);
+    }, { root: d, rootMargin: "80px" });
+    d.querySelectorAll("img[data-src]").forEach((i) => { if (had.has(i.dataset.src)) i.src = i.dataset.src; else eye.observe(i); });
+  },
+  redrawAlbum() {
+    const d = this.bookOf, now = this.albumNow(); if (!d || d.seen === now) return;
+    d.seen = now; const y = d.scrollTop; d.querySelector(".body").innerHTML = this.albumHtml(d.mark); d.scrollTop = y; this.lookOut(d);
+  },
+  do_hunt(no) { sound.tap(); this.toast(`Number ${no} is still hiding. Jobs bring more packets!`); },
+  do_found(no) {
+    const al = this.al, c = al && al.by.get(int(no)), a = c && this.st.album.find((x) => x.no === c.no); if (!a) return;
+    sound.tap(); const up = this.top(), html = `<div class="side-by"><div class="flip still">${foundCard(al, c, a, new Set(this.st.album.map((x) => x.no)))}</div><div class="tray duo"><button class="btn go" data-a="sayit:${c.no}">${ic("sound")}Tell me about it</button><button class="btn" data-a="close">Back</button></div></div>`;
+    if (up && up.card) { up.querySelector(".body").innerHTML = html; up.scrollTop = 0; } else this.dialog(html, "clear").card = true; // on to another of its family
+    say(`${c.say || c.n}!`);
+  },
+  do_sayit(no) {
+    const c = this.al.by.get(int(no)), best = bestAt(this.al, c), n = c.say || c.n; sound.star(2);
+    say([`${n}!`, kindLine(c), best ? `${n} ${best}.` : ""].filter(Boolean).join(" "));
   },
 });
 
@@ -1855,7 +3434,7 @@ Object.assign(Page.prototype, {
     const r = await this.grown("who"); if (!r.ok || this.vault) return r.cancelled || r.ok ? null : this.toast(r.message);
     this.pin = r.pin || "";
     this.vault = { tab: "answer", who: r.who, give: { n: 1, why: GIFT_IDEAS[0] }, edit: null };
-    this.vaultDlg = this.dialog("", "big", () => { this.vault = null; this.vaultDlg = null; this.pin = ""; clearInterval(this.locker); this.changed(); });
+    this.vaultDlg = this.dialog("", "sheet", () => { this.vault = null; this.vaultDlg = null; this.pin = ""; clearInterval(this.locker); this.changed(); });
     // Locks itself again if it is left open.
     this.locker = setInterval(() => { if (Date.now() - this.touched > 12e4 && this.vaultDlg) [...this.stack].forEach((d) => d.close()); }, 5000);
     this.drawVault(true);
@@ -1967,11 +3546,12 @@ Object.assign(Page.prototype, {
   },
 
   tab_more() {
-    const st = this.st, c = this.cfg, v = this.vault, name = esc(c.child), files = Object.entries(c.prints || {}).filter(([id]) => BY[id]);
-    return `<div class="li"><span class="em">⭐</span><span class="lt">${plural(st.stars, "star")} to spend<small>${st.earned} earned altogether, ${plural(st.animals.length, "animal")} hatched</small></span></div>
-      <div class="sec">How it works</div><p style="line-height:1.45;color:var(--soft)">Jobs earn stars, and stars are swapped for rewards. The first egg hatches after ${plural(c.egg_first, "star")} and then one every ${c.egg_every}, counted on stars earned, so spending never costs an animal. Stars are never taken away as a punishment. The only way to remove one is to undo a mistake in the diary.</p>
+    const st = this.st, c = this.cfg, v = this.vault, name = esc(c.child), al = st.got.album && this.al, files = Object.entries(c.prints || {}).filter(([id]) => BY[id]);
+    return `<div class="li"><span class="em">⭐</span><span class="lt">${plural(st.stars, "star")} to spend<small>${st.earned} earned altogether, ${plural(st.animals.length, "animal")} hatched${al ? `, ${st.album.length} ${esc(al.name)} found` : ""}</small></span></div>
+      <div class="sec">How it works</div><p style="line-height:1.45;color:var(--soft)">Jobs earn stars, and stars are swapped for rewards. The first egg hatches after ${plural(c.egg_first, "star")} and then one every ${c.egg_every}, counted on stars earned, so spending never costs an animal. Stars are never taken away as a punishment. The only way to remove one is to undo a mistake in the diary.</p>${c.sanctuary === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">Sanctuary: up to three animals a day would like food, a wash or clean teeth. Each gives a heart, or two if ${name} has done the same job that day: brushing teeth (🪥), a bath (🛁), or a plate or pets job (🍽️ 🐾). Every ${c.gift_every} hearts bring something new to put there. Nothing goes wrong if a day is missed, and hearts are never swapped for stars.</p>`}${c.battles === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">Battles: ${c.battles_free} a day${c.battles_per_job ? `, and ${c.battles_per_job === 1 ? "one" : c.battles_per_job} more for each job done` : ""}. They never cost or earn stars. An animal that loses has a nap and is fine again straight away. Playing with someone doesn't use one up, and doesn't count for ribbons or medals.</p>`}
+      ${al ? `<p style="line-height:1.45;color:var(--soft);margin-top:10px">${esc(al.name)}: the first packet comes after ${plural(c.album.first, "star")} and then one every ${c.album.every}, also counted on stars earned. Nothing comes twice. In every hundred, about ${[1, 2, 3, 4].map((r) => [Math.round(al.cards.filter((x) => x.r === r).length / al.cards.length * 100), RARITY[r].n.toLowerCase()]).filter(([n]) => n).map(([n, w]) => `${n} are ${w}`).join(", ")}, and one of every ten packets or so holds something rare.${al.picture ? " Each picture is shown from the website it belongs to once it has been found, and none are kept here." : ""}${al.site ? ` <a href="${esc(al.site)}" target="_blank" rel="noopener noreferrer" style="color:inherit">See them all on the official site</a>.` : ""}</p>` : ""}
       ${files.length ? `<div class="sec">Animals to 3D print</div>${files.map(([id, url]) => `<a class="li pr" href="${esc(url)}" target="_blank" rel="noopener"><span class="mw">${pic(id, 0)}</span><span class="lt">${esc(BY[id].n)}<small>Opens the file to print. Check it over before it's played with.</small></span>${ic("print")}</a>`).join("")}` : ""}
-      <div class="sec">Start fresh</div><p style="line-height:1.45;color:var(--soft);margin-bottom:12px">Clears the stars, the diary and the animals, for when you have finished trying it out. Your jobs and rewards stay.</p>
+      <div class="sec">Start fresh</div><p style="line-height:1.45;color:var(--soft);margin-bottom:12px">Clears the stars, the diary, the animals${al ? `, the sanctuary and the ${esc(al.name)}` : " and the sanctuary"}, for when you have finished trying it out. Your jobs and rewards stay.</p>
       <button class="btn warn slim" data-a="reset">${v.sure === "reset" ? `Tap again to clear ${name}'s stars` : "Start fresh"}</button>`;
   },
   async do_reset() {
