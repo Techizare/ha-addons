@@ -1,4 +1,4 @@
-/* animal-stars-card  (v1.1, December 2026)
+/* animal-stars-card  (v1.1.1, December 2026)
  *
  * A points and rewards page for a child, made for a wall touchscreen and phones.
  * Jobs earn stars. Stars are swapped for rewards. Every star ever earned also
@@ -14,7 +14,9 @@
  *
  * Optional: prefix (the child's name in lower case, used to find the entities
  * below), home (adds a home button that goes there), egg_first (stars for the
- * first egg, 5), egg_every (stars for each egg after that, 20), theme (the entity
+ * first egg, 5), egg_every (stars for each egg after that, 20), voice (one of Home
+ * Assistant's speech engines, such as tts.piper, to read the lines aloud; without
+ * it the screen's own voice is used, if it has one), theme (the entity
  * whose state names a season, for party hats), prints (a map of animal id to the
  * address of its 3D print file, listed for grown-ups), and any of the entities by
  * name.
@@ -51,7 +53,7 @@
  */
 (() => {
 "use strict";
-const VERSION = "1.1";
+const VERSION = "1.1.1";
 
 // ---------- the drawings ----------
 // Every animal stands on y=172 of a 200 x 180 box and faces right. Colours come from
@@ -726,56 +728,61 @@ const memo = {
 };
 
 // ---------- noises and sparkle ----------
-// Every sound is made on the spot, so there is nothing to download.
+// Every noise is made on the spot, so there is nothing to download.
 const sound = {
-  off: memo.get("mute") === "1",
+  off: memo.get("mute") === "1", until: 0, touched: 0,
+  // A yes from a phone can arrive at any hour. It is only cheered out loud within ten minutes of
+  // somebody touching this screen, so a wall panel never wakes the house.
+  get quiet() { return this.off || Date.now() - this.touched > 6e5; },
   ctx() {
-    if (this.off) return null;
+    if (this.quiet) return null;
     try {
-      this.c = this.c || new (window.AudioContext || window.webkitAudioContext)();
-      if (this.c.state === "suspended") this.c.resume();
-      return this.c;
+      if (!this.c) this.open(new (window.AudioContext || window.webkitAudioContext)());
+      const c = this.c;
+      if (c.state !== "running") c.resume().catch(() => {});
+      clearTimeout(this.tired); this.tired = setTimeout(() => this.rest(), 6e4);
+      return c;
     } catch (e) { return null; }
   },
+  // Every noise ends in the same place, which rounds off the peaks so that several at once never crackle.
+  open(c) {
+    const half = c.createGain(), soft = c.createWaveShaper(); half.gain.value = .5; this.c = c; this.out = half;
+    soft.curve = Float32Array.from({ length: 1025 }, (_, i) => { const x = i / 256 - 2, a = Math.abs(x); return Math.sign(x) * (a < .7 ? a : .7 + .28 * Math.tanh((a - .7) / .28)); });
+    half.connect(soft).connect(c.destination);
+  },
+  // A wall panel's speaker may take one page at a time, so this lets go of it: after a quiet minute,
+  // when the page is left and when the sound is turned off.
+  rest() { clearTimeout(this.tired); talk.stop(); this.until = 0; if (this.c) this.c.close().catch(() => {}); this.c = null; },
+  // When a noise asked for now can start. A speaker that has only just woken up swallows the first moment.
+  soon(c) { return Math.max(c.currentTime + .02, .3); },
+  // Anything said waits until this many seconds have gone by, so the words aren't lost under a noise.
+  busy(s) { this.until = performance.now() + s * 1000; },
   note(f, at = 0, len = .18, o = {}) {
     const c = this.ctx(); if (!c) return;
-    const t = c.currentTime + at, g = c.createGain(), w = c.createOscillator();
+    const t = this.soon(c) + at, g = c.createGain(), w = c.createOscillator();
     w.type = o.type || "triangle"; w.frequency.setValueAtTime(f, t);
     if (o.to) w.frequency.exponentialRampToValueAtTime(o.to, t + len);
-    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(o.vol || .14, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + len);
-    w.connect(g).connect(c.destination); w.start(t); w.stop(t + len + .03);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(o.vol || .25, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+    w.connect(g).connect(this.out); w.start(t); w.stop(t + len + .03);
   },
-  hiss(at = 0, len = .15, freq = 1800, vol = .12) {
+  hiss(at = 0, len = .15, freq = 1800, vol = .25) {
     const c = this.ctx(); if (!c) return;
     const n = Math.floor(c.sampleRate * len), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
     const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = b; f.type = "bandpass"; f.frequency.value = freq; g.gain.value = vol;
-    s.connect(f).connect(g).connect(c.destination); s.start(c.currentTime + at);
+    s.connect(f).connect(g).connect(this.out); s.start(this.soon(c) + at);
   },
-  tap() { this.note(520, 0, .07, { vol: .06 }); },
-  stamp() { this.note(150, 0, .16, { to: 60, type: "sine", vol: .4 }); this.hiss(0, .08, 700, .16); },
-  star(i = 0) { const n = [784, 880, 1047, 1175, 1319, 1568]; this.note(n[Math.min(i, 5)], 0, .22, { vol: .1 }); this.note(n[Math.min(i, 5)] * 2, .02, .16, { type: "sine", vol: .05 }); },
-  tada() { [523, 659, 784, 1047].forEach((f, i) => this.note(f, i * .09, i === 3 ? .5 : .16, { vol: .13 })); this.note(1319, .36, .5, { vol: .07 }); },
-  rare() { [523, 622, 784, 932, 1047, 1245, 1568].forEach((f, i) => this.note(f, i * .08, .3, { vol: .1 })); this.note(2093, .6, .9, { type: "sine", vol: .07 }); },
-  crack() { this.hiss(0, .06, 2600, .3); this.hiss(.07, .05, 1700, .2); this.note(300, 0, .05, { type: "square", vol: .04 }); },
-  rip() { for (let i = 0; i < 7; i++) this.hiss(i * .035, .05, 2200 + i * 260, .16); },
-  no() { this.note(330, 0, .14, { to: 262 }); this.note(262, .13, .2, { to: 208 }); },
-  rumble() { this.note(70, 0, .9, { to: 38, type: "sawtooth", vol: .12 }); this.hiss(0, .9, 240, .3); },
-  voice(v) { // a friendly squeak or grumble: v is high for a small animal, low for a big one
-    const f = 190 * v; this.note(f, 0, .16, { to: f * 1.7, type: "sawtooth", vol: .06 }); this.note(f * 1.5, .15, .28, { to: f * .8, type: "sawtooth", vol: .07 });
-  },
+  tap() { this.note(660, 0, .1, { vol: .28 }); },
+  stamp() { this.note(420, 0, .13, { to: 150, vol: .42 }); this.note(150, 0, .16, { to: 60, type: "sine", vol: .15 }); this.hiss(0, .07, 1100, .5); },
+  star(i = 0) { const n = [784, 880, 1047, 1175, 1319, 1568]; this.note(n[Math.min(i, 5)], 0, .24, { vol: .22 }); this.note(n[Math.min(i, 5)] * 2, .02, .18, { type: "sine", vol: .1 }); },
+  tada() { [523, 659, 784, 1047].forEach((f, i) => this.note(f, i * .09, i === 3 ? .5 : .16, { vol: .28 })); this.note(1319, .36, .5, { vol: .15 }); this.busy(.75); },
+  rare() { [523, 622, 784, 932, 1047, 1245, 1568].forEach((f, i) => this.note(f, i * .08, .3, { vol: .22 })); this.note(2093, .6, .9, { type: "sine", vol: .15 }); this.busy(1.1); },
+  crack() { this.hiss(0, .07, 2400, .75); this.hiss(.07, .06, 1600, .6); this.note(420, 0, .06, { type: "square", vol: .1 }); },
+  rip() { for (let i = 0; i < 7; i++) this.hiss(i * .035, .06, 1900 + i * 240, .42); },
+  no() { this.note(494, 0, .16, { to: 415, vol: .4 }); this.note(415, .14, .26, { to: 311, vol: .4 }); },
+  rumble() { this.note(82, 0, .9, { to: 44, type: "sawtooth", vol: .3 }); this.hiss(0, .9, 420, .8); this.hiss(.05, .5, 900, .35); },
 };
-// Reads a line aloud, on screens that have a voice. Quietly does nothing on ones that don't.
-function say(text) {
-  try {
-    if (sound.off || !window.speechSynthesis) return;
-    const all = speechSynthesis.getVoices(), v = ["en-NZ", "en-AU", "en-GB", "en"].map((l) => all.find((x) => x.lang.replace("_", "-").startsWith(l))).find(Boolean);
-    if (!v) return;
-    const u = new SpeechSynthesisUtterance(text.replace(/\p{Extended_Pictographic}/gu, ""));
-    u.voice = v; u.lang = v.lang; u.rate = .95; u.pitch = 1.25; speechSynthesis.cancel(); speechSynthesis.speak(u);
-  } catch (e) { /* no voice here */ }
-}
 const calm = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function move(el, frames, o) { if (!el || calm()) return null; return el.animate(frames, typeof o === "number" ? { duration: o, easing: "ease-out" } : o); }
@@ -811,6 +818,131 @@ function flyStars(layer, from, to, n, land) {
         { duration: 780, delay: i * 95, easing: "ease-out", fill: "backwards" }).onfinish = () => { s.remove(); sound.star(i); if (land) land(i, k); if (!i) done(); };
     }
   });
+}
+
+// ---------- what the animals sound like ----------
+// Every animal has a call of its own, made on the spot like the other noises. The New Zealand birds
+// follow their real calls. Nobody knows what the dinosaurs sounded like, so those are made up.
+// s is a list of sounds, each [when it starts, how long, the pitches it slides through, and how]:
+//   w  saw (rough), sq (hollow), tri (soft), sin (pure) or air (breath, where the pitch is its colour)
+//   f  what the mouth lets through, [pitch, sharpness, pitch, sharpness ...]
+//   g  growl, [times a second, how deep]     b  wobble in the pitch, [times a second, how wide]
+//   d  roughness     q  how narrow a breath is     v  how loud     a, r  how slowly it starts and stops
+// v beside s makes all the animals equally loud on a small speaker.
+const CALLS = {
+  rex: { v: .89, s: [[0, 1.25, [90, 158, 184, 126, 66], { w: "saw", f: [520, 1.2, 1100, 2, 2300, 3], g: [27, .5], d: 4, a: .09 }], [.03, 1.15, [700, 1300, 500], { w: "air", q: .8, g: [27, .5], v: .45, a: .12 }]] },
+  tri: { v: 1.3, s: [[0, .13, [900, 500], { w: "air", q: .8, a: .01 }], [.17, .12, [800, 450], { w: "air", q: .8, a: .01 }], [.36, .85, [110, 165, 175, 130], { w: "saw", f: [420, 1.5, 1000, 2, 2300, 3], g: [13, .25], d: 2, a: .08 }]] },
+  steg: { v: 1.5, s: [[0, .2, [120, 150, 110], { w: "saw", f: [500, 1.4, 1200, 2], d: 2 }], [.27, .2, [125, 155, 112], { w: "saw", f: [500, 1.4, 1200, 2], d: 2 }], [.54, .5, [120, 175, 90], { w: "saw", f: [520, 1.4, 1250, 2], g: [22, .35], d: 2 }]] },
+  ptera: { v: .3, s: [[0, .74, [1000, 2100, 1800, 950], { w: "saw", f: [1800, 1, 3200, 2], g: [52, .5], b: [9, .03] }], [.08, .55, [2600, 3200, 1800], { w: "air", q: 1.2, v: .35 }]] },
+  brach: { v: .72, s: [[0, .55, [165, 210, 220], { w: "saw", f: [480, 1.6, 1050, 2.4], b: [5, .02], a: .15, r: .1 }], [.5, 1, [220, 330, 262, 196], { w: "saw", f: [560, 1.6, 1150, 2.4], b: [5, .03], a: .06, r: .4 }]] },
+  raptor: { v: .3, s: [[0, .09, [620, 760, 560], { w: "saw", f: [1300, 1.2, 2600, 2], g: [60, .4], a: .008 }], [.15, .09, [640, 780, 580], { w: "saw", f: [1300, 1.2, 2600, 2], g: [60, .4], a: .008 }], [.32, .36, [800, 1500, 1900, 1300], { w: "saw", f: [1700, 1, 3000, 2], g: [45, .45] }]] },
+  anky: { v: 1, s: [[0, .55, [100, 145, 125, 84], { w: "saw", f: [480, 1.3, 1050, 1.8, 2100, 3], g: [24, .5], d: 3, a: .05 }], [.7, .2, [420, 150], { w: "tri", v: .8, a: .004 }], [.7, .05, [1100, 500], { w: "air", q: .7, v: .8, a: .002 }], [.95, .2, [390, 140], { w: "tri", v: .65, a: .004 }], [.95, .05, [1000, 500], { w: "air", q: .7, v: .6, a: .002 }]] },
+  plesio: { v: .23, s: [[0, .5, [420, 760, 690], { w: "tri", b: [6, .02], a: .08, r: .08 }], [.45, .7, [690, 1250, 900, 520], { w: "tri", b: [6, .03], a: .04, r: .3 }], [1.12, .07, [350, 900], { w: "sin" }], [1.22, .06, [450, 1100], { w: "sin" }], [1.33, .06, [400, 1000], { w: "sin" }]] },
+  para: { v: .63, s: [[0, .15, [233, 240], { w: "saw", f: [600, 1, 1400, 1.6] }], [.2, .15, [233, 240], { w: "saw", f: [600, 1, 1400, 1.6] }], [.42, .85, [233, 311, 311, 349, 311], { w: "saw", f: [700, 1, 1500, 1.6], b: [5.5, .012], r: .3 }]] },
+  spino: { v: .98, s: [[0, .5, [2600, 1800], { w: "air", q: .7, v: .45, a: .12 }], [.1, 1, [92, 120, 100, 70], { w: "saw", f: [520, 1.2, 1100, 1.8, 2200, 3], g: [17, .7], d: 3, a: .1 }], [1.14, .035, [2400, 1200], { w: "air", q: .6, v: .9, a: .001 }]] },
+  pachy: { v: .43, s: [[0, .5, [520, 560, 470], { w: "saw", f: [900, 1.5, 1900, 2.2], b: [9, .06], g: [9, .3] }], [.62, .13, [520, 300], { w: "tri", v: 1.6, a: .002, r: .1 }], [.62, .03, [1500, 900], { w: "air", a: .001 }]] },
+  theri: { v: .54, s: [[0, .2, [300, 360, 310], { w: "saw", f: [800, 1.6, 1500, 2] }], [.26, .2, [320, 385, 330], { w: "saw", f: [800, 1.6, 1500, 2] }], [.52, .42, [330, 420, 300], { w: "saw", f: [850, 1.6, 1600, 2], b: [7, .03] }]] },
+  kiwi: { v: .21, s: [[0, .42, [1250, 1900, 2350, 2250], { w: "tri", a: .06, r: .1 }], [.52, .42, [1350, 2050, 2550, 2450], { w: "tri", a: .06, r: .1 }], [1.04, .48, [1450, 2200, 2750, 2600], { w: "tri", a: .06, r: .12 }]] },
+  kea: { v: .31, s: [[0, .22, [1900, 2700, 2800], { w: "saw", f: [2500, 1.2], r: .03 }], [.2, .55, [2800, 2400, 1500, 1150], { w: "saw", f: [2200, .9], g: [38, .4] }]] },
+  tuatara: { v: 1.2, s: [[0, .28, [140, 175, 130], { w: "saw", f: [700, 1.6, 1550, 2.2], g: [34, .6], d: 2.5 }], [.4, .36, [145, 188, 124], { w: "saw", f: [700, 1.6, 1550, 2.2], g: [34, .6], d: 2.5 }]] },
+  pukeko: { v: .29, s: [[0, .32, [850, 1500, 1650, 1200], { w: "saw", f: [1500, 1.2, 3000, 2], g: [70, .25], a: .01 }], [.44, .1, [520, 430], { w: "saw", f: [900, 1.5, 1900, 2] }], [.6, .1, [540, 440], { w: "saw", f: [900, 1.5, 1900, 2] }]] },
+  hoiho: { v: .38, s: [[0, 1, [1100, 1500, 1350, 1600, 1250], { w: "saw", f: [1700, 1.2, 3200, 2], g: [15, .75], b: [15, .05], a: .04 }]] },
+  ruru: { v: .27, s: [[0, .2, [880, 930, 900], { w: "tri", a: .03, r: .08 }], [.3, .26, [820, 800, 690], { w: "tri", r: .15 }], [.95, .2, [880, 930, 900], { w: "tri", a: .03, r: .08 }], [1.25, .26, [820, 800, 690], { w: "tri", r: .15 }]] },
+  tui: { v: .18, s: [[0, .35, [1568], { w: "sin", a: .004, r: .3 }], [.2, .35, [2093], { w: "sin", a: .004, r: .3 }], [.4, .3, [1760], { w: "sin", a: .004, r: .26 }], [.72, .02, [3000], { w: "air", a: .001 }], [.79, .02, [2600], { w: "air", a: .001 }], [.88, .12, [420, 360], { w: "saw", f: [1500, 1, 2800, 2], g: [55, .8] }], [1.06, .3, [2350, 2637], { w: "sin", a: .004, r: .26 }]] },
+  kakapo: { v: 1.1, s: [[0, .32, [196, 165], { w: "tri", f: [400, .7, 800, 1.2], d: 3, a: .03 }], [.44, .32, [196, 165], { w: "tri", f: [400, .7, 800, 1.2], d: 3, a: .03 }], [.94, .45, [2900, 3300, 2700], { w: "saw", f: [3000, 2], g: [30, .3], v: .35 }]] },
+  weta: { v: 1.1, s: [[0, .13, [3800, 4300], { w: "air", q: 2, g: [75, .9] }], [.19, .13, [3800, 4300], { w: "air", q: 2, g: [75, .9] }], [.38, .24, [3800, 4500], { w: "air", q: 2, g: [75, .9] }]] },
+  tuna: { v: .44, s: [[0, .09, [280, 760], { w: "sin" }], [.13, .07, [380, 980], { w: "sin" }], [.24, .1, [240, 640], { w: "sin" }], [.38, .06, [500, 1250], { w: "sin" }], [.5, .12, [260, 900], { w: "sin" }], [.1, .5, [500, 1400, 600], { w: "air", q: .8, v: .35, a: .15 }]] },
+  moa: { v: 1.1, s: [[0, .35, [98, 118, 110], { w: "saw", f: [420, 1.6, 900, 2.2, 1800, 3], d: 2, a: .06 }], [.42, .95, [110, 147, 139, 98], { w: "saw", f: [450, 1.6, 950, 2.2, 1900, 3], g: [11, .2], b: [5, .015], d: 2, a: .08, r: .4 }]] },
+  pouakai: { v: .34, s: [[0, .14, [1500, 2500], { w: "saw", f: [2200, 1], r: .02 }], [.13, .85, [2600, 2400, 1900, 1350], { w: "saw", f: [2300, .9], g: [33, .35], r: .4 }]] },
+};
+const WAVES = { saw: "sawtooth", sq: "square", tri: "triangle", sin: "sine" };
+Object.assign(sound, {
+  // An animal's call. k under 1 makes it deeper. No two are quite the same, and a new one cuts in on the last.
+  voice(a, k = 1) {
+    const c = this.ctx(), call = CALLS[a.id]; if (!c || !call) return;
+    const low = c.createBiquadFilter(), out = c.createGain(), t = this.soon(c), key = k * (.97 + Math.random() * .06);
+    if (this.calling && this.calling.context === c) this.calling.gain.setTargetAtTime(0, c.currentTime, .03);
+    // Small speakers can't play the deepest part of a sound, so it is left out, and the rest can be louder.
+    low.type = "highpass"; low.frequency.value = 140; out.gain.value = call.v; this.calling = out;
+    low.connect(out).connect(this.bend(c, 1.7, .6)).connect(this.out);
+    for (const [at, len, pitch, o] of call.s) this.part(c, low, t + at, len, o.w === "air" ? pitch : pitch.map((p) => p * key), o);
+    this.busy(t - c.currentTime + Math.max(...call.s.map(([at, len]) => at + len)));
+  },
+  // Rounds off the peaks of a wave: a little keeps a loud call from crackling, a lot makes it rough.
+  bend(c, much, top = 1) { const s = c.createWaveShaper(); s.curve = Float32Array.from({ length: 257 }, (_, i) => top * Math.tanh((i / 128 - 1) * much)); return s; },
+  part(c, out, t, len, pitch, o) {
+    const slide = (p) => { p.setValueAtTime(pitch[0], t); for (let i = 1; i < pitch.length; i++) p.exponentialRampToValueAtTime(pitch[i], t + len * i / (pitch.length - 1)); };
+    const sway = (hz, by, p) => { const w = c.createOscillator(), g = c.createGain(); w.frequency.value = hz; g.gain.value = by; w.connect(g).connect(p); w.start(t); w.stop(t + len); };
+    let from, last;
+    if (o.w === "air") {
+      const n = Math.ceil(c.sampleRate * len), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), f = c.createBiquadFilter();
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      from = c.createBufferSource(); from.buffer = b; f.type = "bandpass"; f.Q.value = o.q || 1; slide(f.frequency); last = from.connect(f);
+    } else {
+      from = c.createOscillator(); from.type = WAVES[o.w]; slide(from.frequency); last = from;
+      if (o.b) sway(o.b[0], pitch[0] * o.b[1], from.frequency);
+    }
+    if (o.f) {
+      const sum = c.createGain();
+      for (let i = 0; i < o.f.length; i += 2) { const f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = o.f[i]; f.Q.value = o.f[i + 1]; last.connect(f).connect(sum); }
+      last = sum;
+    }
+    if (o.d) last = last.connect(this.bend(c, o.d));
+    if (o.g) { const g = c.createGain(); g.gain.value = 1 - o.g[1] / 2; sway(o.g[0], o.g[1] / 2, g.gain); last = last.connect(g); }
+    const g = c.createGain(), v = o.v || 1, a = Math.min(o.a || .02, len * .4), r = Math.min(o.r || len * .35, len - a);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.setValueAtTime(v, t + len - r); g.gain.linearRampToValueAtTime(0, t + len);
+    last.connect(g).connect(out); from.start(t); from.stop(t + len + .02);
+  },
+});
+
+// ---------- reading aloud ----------
+// With a voice (voice: tts.piper, or another of Home Assistant's speech engines) the house does the talking.
+// Every screen then sounds the same, a wall panel with no voice of its own can speak, and an engine that
+// runs at home keeps every word at home. Without one, the screen's own voice is used if it has one.
+
+// Names these voices get wrong, spelt the way they sound.
+const SOUNDS_LIKE = { "pūkeko": "pookeckaw", "tūī": "tooey", "kākāpō": "kahkahpaw", "pouākai": "poe-ahkai", ruru: "roo-roo", hoiho: "hoyhaw", kea: "keyah", tuatara: "too-a-tara" };
+const aloud = (text) => text.replace(/\p{Extended_Pictographic}|\ufe0f/gu, "").replace(/\p{L}+/gu, (w) => SOUNDS_LIKE[w.toLowerCase()] || w).trim();
+
+const talk = {
+  engine: "", hass: null, turn: 0, now: null, kept: new Map(),
+  stop() {
+    this.turn++; clearTimeout(this.later);
+    if (this.now) { this.now.stop(); this.now = null; }
+    if (window.speechSynthesis) speechSynthesis.cancel();
+  },
+  // The sound of a line. The last few are kept, and Home Assistant keeps those that are likely to come up again.
+  line(text, c) {
+    let p = this.kept.get(text);
+    if (!p) {
+      p = this.hass.callApi("POST", "tts_get_url", { engine_id: this.engine, message: text, cache: !/\d/.test(text) })
+        .then((r) => fetch(this.hass.hassUrl(r.path))).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => c.decodeAudioData(b));
+      p.catch(() => this.kept.delete(text));
+      this.kept.set(text, p); if (this.kept.size > 16) this.kept.delete(this.kept.keys().next().value);
+    }
+    return p;
+  },
+  own(text, v) {
+    const s = window.speechSynthesis; if (!s) return;
+    const all = s.getVoices(), voice = ["en-NZ", "en-AU", "en-GB", "en"].map((l) => all.find((x) => x.lang.replace("_", "-").startsWith(l))).find(Boolean); if (!voice) return;
+    const u = new SpeechSynthesisUtterance(text), ms = sound.until - performance.now();
+    u.voice = voice; u.lang = voice.lang; u.rate = .95; u.pitch = Math.min(2, 1.25 * Math.sqrt(v));
+    if (ms < 50) s.speak(u); else this.later = setTimeout(() => s.speak(u), Math.min(ms, 1000)); // an iPhone allows it for a second after a tap
+  },
+};
+// Says a line, once any noise is over. A new line takes over from the last. who is the animal that is
+// speaking, so that small ones sound small and big ones sound big.
+async function say(text, who) {
+  talk.stop(); if (sound.quiet) return;
+  const turn = talk.turn, line = aloud(text), v = who ? who.v : 1;
+  try {
+    if (!talk.engine || !talk.hass) return talk.own(line, v);
+    const c = sound.ctx(); if (!c) return;
+    const b = await talk.line(line, c); if (turn !== talk.turn || sound.c !== c) return;
+    const s = c.createBufferSource(), g = c.createGain();
+    s.buffer = b; s.playbackRate.value = v ** .35; g.gain.value = .6; s.connect(g).connect(sound.out);
+    s.start(Math.max(sound.soon(c), c.currentTime + (sound.until - performance.now()) / 1000 + .1)); talk.now = s;
+  } catch (e) { if (turn === talk.turn) talk.own(line, v); }
 }
 
 // ---------- how it looks ----------
@@ -1160,7 +1292,7 @@ class Page extends HTMLElement {
     cfg.egg_first = Math.max(1, int(c.egg_first, 5));
     cfg.egg_every = Math.max(1, int(c.egg_every, 20));
     if (this.st) this.st.stop();
-    this.cfg = cfg;
+    this.cfg = cfg; talk.engine = c.voice || "";
     this.st = new Store(cfg, (k, before) => this.changed(k, before));
     this.busy = {};
     this.mine = new Set();
@@ -1169,20 +1301,21 @@ class Page extends HTMLElement {
     if (this.h) this.st.hass = this.h;
     if (this.isConnected) this.st.start();
   }
-  set hass(h) { this.h = h; if (this.st) this.st.hass = h; }
+  set hass(h) { this.h = talk.hass = h; if (this.st) this.st.hass = h; }
   get hass() { return this.h; }
 
   connectedCallback() {
     loadFont();
     if (this.st) this.st.start();
-    this.touched = Date.now();
+    this.touched = Date.now(); if (!navigator.userActivation || navigator.userActivation.hasBeenActive) sound.touched = this.touched;
     this.ticker = setInterval(() => this.idle(), 6500);
     this.fit = () => { const y = this.getBoundingClientRect().top + window.scrollY; this.style.setProperty("--full", `calc(100vh - ${Math.max(0, Math.round(y))}px)`); };
     requestAnimationFrame(this.fit);
+    this.away = () => { if (document.hidden) sound.rest(); }; document.addEventListener("visibilitychange", this.away);
     this.changed();
   }
   disconnectedCallback() {
-    clearInterval(this.ticker);
+    clearInterval(this.ticker); document.removeEventListener("visibilitychange", this.away); sound.rest();
     if (this.st) this.st.stop();
     [...(this.stack || [])].forEach((d) => d.close());
   }
@@ -1219,10 +1352,11 @@ class Page extends HTMLElement {
         const [a, ...rest] = b.dataset.a.split(":"), f = this["do_" + a];
         if (f) f.call(this, rest.join(":"), b, e);
       });
-      this.root.addEventListener("pointerdown", () => { this.touched = Date.now(); sound.ctx(); }, { passive: true });
+      this.root.addEventListener("pointerdown", () => { this.touched = sound.touched = Date.now(); sound.ctx(); }, { passive: true });
       // Enter, or Done on a screen keyboard, means "finished typing": on to the button the box belongs to.
       // The short wait is for the wall panel's own keyboard, which holds on to a box it has just typed in.
       this.root.addEventListener("keydown", (e) => {
+        sound.touched = Date.now();
         if (e.key !== "Enter" || e.isComposing || e.target.tagName !== "INPUT") return;
         e.preventDefault(); const go = e.target.closest(".tray,.gu").querySelector(".btn.go"); setTimeout(() => go.focus(), 420);
       });
@@ -1290,7 +1424,7 @@ class Page extends HTMLElement {
     const p = this.st.presents;
     this.put(".gifts", p.length ? `<button class="gift" data-a="present" aria-label="A present for you">${GIFT}${p.length > 1 ? `<span class="more">${p.length}</span>` : ""}</button>` : "");
   }
-  // What the animal at the front says.
+  // What the animal at the front says, unless who is another one.
   drawBubble() {
     const st = this.st, name = this.cfg.child, jobs = st.jobsToday(), left = jobs.filter((j) => !j.log).length, e = st.egg(), hr = new Date().getHours();
     let t = this.line;
@@ -1303,8 +1437,8 @@ class Page extends HTMLElement {
     }
     const b = this.$(".bubble"); if (b.textContent !== t) { b.textContent = t; pop(b); }
   }
-  speak(text, ms = 7000) {
-    this.line = text; this.drawBubble(); say(text);
+  speak(text, ms = 7000, who = this.st.buddy && BY[this.st.buddy.id]) {
+    this.line = text; this.drawBubble(); say(text, who);
     clearTimeout(this.hush); this.hush = setTimeout(() => { this.line = null; this.changed(); }, ms);
   }
 
@@ -1360,12 +1494,12 @@ class Page extends HTMLElement {
     d.innerHTML = `<div class="body" tabindex="-1" autofocus style="outline:0">${html}</div><div class="fx"></div>`;
     this.root.append(d); this.stack.push(d);
     d.addEventListener("close", () => { this.stack = this.stack.filter((x) => x !== d); d.remove(); if (closed) closed(); });
-    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    d.addEventListener("click", (e) => { if (e.target === d) this.do_close(); });
     d.showModal(); pop(d.firstChild);
     return d;
   }
   top() { return this.stack.filter((d) => d.open).pop(); } // a dialog leaves the stack a moment after it closes
-  do_close() { const d = this.top(); if (d) d.close(); }
+  do_close() { const d = this.top(); if (d) { talk.stop(); d.close(); } }
 
   // Stars fly to the counter, which counts up as they land.
   async payout(from, n) {
@@ -1431,7 +1565,7 @@ class Page extends HTMLElement {
 
   // ---------- taps ----------
   do_count(_, el) { sound.star(2); hop(el.querySelector(".st"), 12); this.speak(`You have ${plural(this.st.stars, "star")} to spend.`); }
-  do_mute() { sound.off = !sound.off; memo.set("mute", sound.off ? "1" : "0"); if (sound.off) { try { speechSynthesis.cancel(); } catch (e) { /* no voice */ } } else sound.star(3); this.draw(); }
+  do_mute() { sound.off = !sound.off; memo.set("mute", sound.off ? "1" : "0"); if (sound.off) sound.rest(); else sound.star(3); this.draw(); }
   do_home() { go(this.cfg.home); }
   do_tab(t) { this.$(".main").dataset.tab = t; sound.tap(); this.drawJobs(); }
   do_goal() {
@@ -1444,8 +1578,8 @@ class Page extends HTMLElement {
     const a = this.st.animals.find((x) => x.uid === uid); if (!a) return;
     const s = BY[a.id], i = this.chat = (this.chat || 0) + 1;
     el.classList.add("awake"); setTimeout(() => el.classList.remove("awake"), 5000);
-    sound.voice(s.v); hop(el.querySelector(".an"), 30);
-    this.speak([`I'm ${a.name}! ${s.f}`, `What's ${a.name} best at? ${s.good}`, `${a.name} says hello, ${this.cfg.child}!`][(i - 1) % 3]);
+    sound.voice(s); hop(el.querySelector(".an"), 30);
+    this.speak([`I'm ${a.name}! ${s.f}`, `What's ${a.name} best at? ${s.good}`, `${a.name} says hello, ${this.cfg.child}!`][(i - 1) % 3], 7000, s);
   }
   do_erupt() {
     const v = this.$(".volcano"), L = this.layer(), r = v.getBoundingClientRect(), o = L.getBoundingClientRect(); sound.rumble();
@@ -1460,7 +1594,7 @@ class Page extends HTMLElement {
   }
   do_egg(_, el) {
     const e = this.st.egg(); if (e.ready) return this.openHatch();
-    sound.tap(); wobble(el.querySelector(".egg"), 9); this.speak(`${plural(e.left, "more star")} and I'll hatch!`);
+    sound.tap(); wobble(el.querySelector(".egg"), 9); this.speak(`${plural(e.left, "more star")} and I'll hatch!`, 7000, { v: 2 });
   }
   async do_job(uid, el) {
     const j = this.st.jobsToday().find((x) => x.uid === uid); if (!j || this.busy[uid]) return;
@@ -1637,7 +1771,7 @@ Object.assign(Page.prototype, {
     const [res] = await Promise.all([this.st.ask("hatch", { note: kid.name, animal: { species: s.id, look: g.next.look, n: g.n } }), wait(560)]);
     if (!res.ok) { d.close(); return this.toast(res.gone ? "Somebody hatched it already!" : res.message); }
     g.kid = kid; const k = KINDS[s.t], top = g.next.look || s.r > 2;
-    (top ? sound.rare : sound.tada).call(sound); setTimeout(() => sound.voice(s.v), top ? 900 : 550);
+    (top ? sound.rare : sound.tada).call(sound); setTimeout(() => sound.voice(s), top ? 900 : 550);
     d.querySelector(".hatch").innerHTML = `<div class="say">${g.next.look ? `A ${LOOKS[g.next.look].n.trim().toLowerCase()} one!` : s.r > 2 ? `Wow, ${s.r === 4 ? "a legendary" : "a rare"} animal!` : "It's hatching!"}</div>
       <div class="side-by"><div class="flip"><div class="back" style="--k:${k.c[0]};--k2:${k.c[1]}"><div>${kindIcon(s.t)}</div></div></div><div class="tray" style="visibility:hidden"></div></div>`;
     const f = d.querySelector(".flip"), back = f.firstChild;
@@ -1666,7 +1800,7 @@ Object.assign(Page.prototype, {
     for (let i = 0; i < 20 && !this.st.animals.some((a) => a.n === k.n); i++) await wait(150);
     const a = this.st.animals.find((x) => x.n === k.n); if (!a) return;
     if (a.name !== k.name) await this.st.save("animals", { item: a.uid, rename: k.name });
-    sound.voice(BY[k.id].v); this.speak(`Hello, I'm ${k.name}! ${BY[k.id].f}`, 9000);
+    sound.voice(BY[k.id]); this.speak(`Hello, I'm ${k.name}! ${BY[k.id].f}`, 9000, BY[k.id]);
     const el = this.$(`.crew [data-a="hello:${CSS.escape(a.uid)}"] .an`); if (el) hop(el, 34);
   },
 
@@ -1690,13 +1824,13 @@ Object.assign(Page.prototype, {
   do_card(uid) {
     const a = this.st.animals.find((x) => x.uid === uid); if (!a) return;
     const lead = this.st.buddy === a;
-    sound.tap(); sound.voice(BY[a.id].v);
+    sound.voice(BY[a.id]);
     const d = this.dialog(`<div class="side-by"><div class="flip">${animalCard(a)}</div><div class="tray"><button class="btn go" data-a="chat:${esc(uid)}">${ic("sound")}Tell me about you</button>${lead ? "" : `<button class="btn" data-a="front:${esc(uid)}">Stand in front</button>`}<button class="btn" data-a="rename:${esc(uid)}">${ic("pen")}Change its name</button><button class="btn" data-a="close">Back</button></div></div>`, "clear");
     if (!calm()) d.querySelector(".acard").animate([{ transform: "rotateY(-80deg)" }, { transform: "none" }], { duration: 260, easing: "ease-out" });
   },
   do_chat(uid) {
     const a = this.st.animals.find((x) => x.uid === uid), s = a && BY[a.id]; if (!a) return;
-    sound.voice(s.v); hop(this.top().querySelector(".win .an"), 22); this.toast(s.f); say(`I'm ${a.name}. ${s.f}`);
+    sound.voice(s); hop(this.top().querySelector(".win .an"), 22); this.toast(s.f); say(`I'm ${a.name}. ${s.f}`, s);
   },
   async do_front(uid) { sound.star(3); this.do_close(); await this.st.text("buddy", uid); this.toast("Off to the front!"); setTimeout(() => this.redrawBook(), 200); },
   do_rename(uid) {
