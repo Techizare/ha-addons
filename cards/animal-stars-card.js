@@ -1,4 +1,4 @@
-/* animal-stars-card  (v1.5.1, December 2026)
+/* animal-stars-card  (v1.6.0, December 2026)
  *
  * A points and rewards page for a child, made for a wall touchscreen and phones.
  * Jobs earn stars. Stars are swapped for rewards. Every star ever earned also
@@ -9,8 +9,10 @@
  * They can also have friendly battles, against a visitor or with someone else on the
  * same screen: a few a day, and one more for every job done. Hearts and battles never
  * touch the stars, and no animal is ever sad, ill or lost.
- * There can also be an album, filled one card at a time from packets that stars bring.
- * What the cards are is not in this file: it comes from a list on the house's own server.
+ * There can also be an album, filled from packs that stars bring, a few cards in each. What
+ * the cards are is not in this file: it comes from a list on the house's own server. If the
+ * list says how, the cards have a sanctuary of their own and can battle as well. Then the
+ * page opens on a choice between the two.
  *
  *   type: custom:animal-stars-card      the whole page (best as a panel view)
  *   child: Sam                          the only setting that is needed
@@ -30,9 +32,9 @@
  * done, 1), battle_level (1 to 3 keeps it there; left out, it grows with the wins),
  * sanctuary (false leaves it out), gift_every (hearts for each new thing in it, 6; the
  * script has the same number), album ({list: where its cards are listed, such as
- * /local/sam-album.json, first: stars for the first packet, 15, every: stars for each
- * one after that, 20}; the list is described in the part about the album), and any of
- * the entities by name.
+ * /local/sam-album.json, size: cards in a pack, 3, first: stars for the first pack, 15,
+ * every: stars for each one after that, 20 for each card in it}; the list is described in the
+ * part about the album), and any of the entities by name.
  *
  * What it reads, for prefix "sam":
  *   todo.sam_jobs        one item per job
@@ -46,6 +48,7 @@
  *                                    and of the animal that stands at the front
  *   input_text.sam_sanctuary         what grows in the sanctuary and in which of the 20
  *                                    places, "apple:3,pond:7" (the setting is called garden)
+ *   input_text.sam_second_sanctuary  the same for the album's sanctuary (garden2)
  *   script.sam_stars     the only thing that moves stars. It also decides who is a
  *                        grown-up, by login or by PIN, so this card holds no list.
  *
@@ -58,7 +61,8 @@
  *   animal   species, look (0 to 2), n (which egg), hatched, beat (how many of each kind
  *            it has beaten, "leaf 2, sky 1"), played (its last day of battles and how many),
  *            care (its last day of being looked after and how, "2026-12-26 feed wash"), hearts
- *   album    no (which card), n (which packet), found
+ *   album    no (which card), n (how many came before it, and one), found, and beat, played,
+ *            care and hearts, as for an animal
  *
  * "Done today" is never stored. A job is done if the log has it with today's date,
  * so nothing has to run at midnight and a power cut can't leave yesterday's ticks up.
@@ -72,7 +76,7 @@
  */
 (() => {
 "use strict";
-const VERSION = "1.5.1";
+const VERSION = "1.6.0";
 
 // ---------- the drawings ----------
 // Every animal stands on y=172 of a 200 x 180 box and faces right. Colours come from
@@ -475,7 +479,7 @@ const place = (k) => { const p = PLACES[k]; return `<div class="place" style="--
 // ---------- the sanctuary: drawings ----------
 // The land is one picture, 1920 x 1080. Everything that stands on it is a separate piece, so that
 // it can be tapped and can stand in front of or behind the animals.
-const LAND = () => `<svg class="ground" viewBox="0 0 1920 1080" aria-hidden="true">
+const LAND = () => `<svg class="ground" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
   <defs><linearGradient id="hv-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--gr1)"/><stop offset="1" style="stop-color:var(--gr2)"/></linearGradient>
   <linearGradient id="hv-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd6f2"/><stop offset="1" stop-color="#3fa9e0"/></linearGradient></defs>
   <g class="day"><circle cx="1130" cy="150" r="104" fill="#fff" opacity=".28"/><circle cx="1130" cy="150" r="66" fill="#ffd65a"/></g>
@@ -529,6 +533,47 @@ const THINGS = {
   mill: { n: "Windmill", s: "whirl", art: () => `${lie(60)}<path d="M82 222l14-120h48l14 120z" fill="#fff6df"/><path d="M122 222V102h22l14 120z" fill="#e6d3a8"/><path d="M88 106c4-22 18-34 32-34s28 12 32 34z" fill="#ff7a59"/><path d="M108 222v-28q0-12 12-12t12 12v28z" fill="var(--trunk2)"/><circle cx="120" cy="146" r="9" fill="#4fb3d9"/><g class="sails"><g fill="#fff" stroke="#c99a5e" stroke-width="4" stroke-linejoin="round">${[45, 135, 225, 315].map((a) => `<path transform="rotate(${a} 120 92)" d="M118 90V22h24v50z"/>`).join("")}</g><circle cx="120" cy="92" r="9" fill="#a8743f"/></g>` },
 };
 const thingPic = (k, cls = "") => `<svg class="th ${cls}" viewBox="0 0 240 240" aria-hidden="true">${THINGS[k].art()}</svg>`;
+
+// ---------- the second sanctuary: a drawing of the shore ----------
+// For whoever comes out of the album's packs. Sea on the left, a meadow in the middle, tall grass and rocks on the
+// right. Like the first one it is one still picture, 1920 x 1080. Its own colours are in the styles (.shore).
+const tuftBig = (x, y, s, c = "leaf") => `<g transform="translate(${x} ${y}) scale(${s})" fill="var(--${c})"><path d="M-48-3q46 17 90 0l-8-14h-74z"/><path d="M-46 0C-50-34-62-62-84-86c30 14 48 42 56 86zM-26 0C-32-48-34-84-52-122c28 32 40 74 44 122zM-8 0c-4-60 2-104 10-146 14 44 14 92 8 146zM10 0c2-48 16-86 42-114-14 38-18 74-22 114zM28 0c6-38 24-66 56-84-22 26-34 50-38 84z"/></g>`;
+const SHORE = () => `<svg class="ground" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs><linearGradient id="sh-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--gr1)"/><stop offset="1" style="stop-color:var(--gr2)"/></linearGradient>
+  <linearGradient id="sh-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--sea1)"/><stop offset="1" style="stop-color:var(--sea2)"/></linearGradient>
+  <linearGradient id="sh-b"><stop offset="0" stop-color="#ffe89a" stop-opacity=".5"/><stop offset="1" stop-color="#ffe89a" stop-opacity="0"/></linearGradient>
+  <linearGradient id="sh-s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--sand1)"/><stop offset="1" style="stop-color:var(--sand2)"/></linearGradient></defs>
+  <g class="day"><circle cx="640" cy="168" r="106" fill="#fff" opacity=".28"/><circle cx="640" cy="168" r="66" fill="#ffd65a"/></g>
+  <g class="night"><path d="M678 96a76 76 0 1 0 44 114 64 64 0 0 1-44-114z" fill="#fff3c4"/><g fill="#fff">${[[120, 90, 4], [260, 210, 3], [410, 70, 4], [860, 90, 3], [980, 290, 3], [1270, 60, 4], [1390, 170, 3], [1560, 80, 4], [1760, 150, 3], [1860, 60, 3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("")}</g></g>
+  ${cloud(250, 190, 1.9)}${cloud(846, 262, 1.1, .8)}${cloud(1300, 120, 1.7)}${cloud(1770, 190, 1.4, .85)}
+  <g class="day" transform="translate(440 144) scale(.82)"><path d="M0-92c56 0 88 40 88 86 0 44-40 74-58 104h-60C-48 68-88 38-88-6c0-46 32-86 88-86z" fill="#ff7a6b"/><path d="M0-92c26 0 40 40 40 86 0 44-16 74-24 104h-32C-24 68-40 38-40-6c0-46 14-86 40-86z" fill="#fff3d6"/><path d="M0-92c10 0 14 40 14 86 0 44-6 74-9 104H-5C-8 68-14 38-14-6c0-46 4-86 14-86z" fill="#4fb6c9"/><path d="M-26 100l8 30M26 100l-8 30" stroke="#8a5a2b" stroke-width="4"/><path d="M-20 130h40v20q0 8-8 8h-24q-8 0-8-8z" fill="#b9793f"/><path d="M-20 130h40v7h-40z" fill="#8a5a2b"/></g>
+  <g fill="var(--far)"><path d="M860 470L1090 262q18-14 36 0L1300 430 1420 238q18-20 38 0l150 170 122-120q16-12 32 0l158 150v60H860z"/></g>
+  <g fill="var(--far2)"><path d="M1108 257q10-2 18 5L1300 430l-20 40h-90z"/><path d="M1438 228q10 0 20 10l150 170-20 62h-90z"/><path d="M1746 284q8-2 16 4l158 150v32h-90z"/></g>
+  <g fill="#fff" opacity=".92"><path d="M1050 298l40-36q18-14 36 0l42 40-28 14-22-16-26 18-20-16z"/><path d="M1384 296l36-58q18-20 38 0l46 52-26 16-26-18-24 20-20-20z"/><path d="M1696 320l34-32q16-12 32 0l38 36-24 12-20-14-22 16-18-14z"/></g>
+  <path d="M0 436h1200v300H0z" fill="url(#sh-w)"/><path d="M0 436h1200v9H0z" fill="#fff" opacity=".45"/>
+  <path d="M560 500q24-12 48 0t48 0M120 540q28-14 56 0t56 0t56 0M360 588q28-14 56 0t56 0M700 548q22-12 44 0t44 0M860 488q18-10 36 0t36 0M60 620q28-14 56 0t56 0" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" opacity=".5"/>
+  <g transform="translate(330 452)"><path d="M-128 4C-104-22-50-36 6-36s108 14 128 40z" fill="var(--sand2)"/><path d="M-104-8C-80-34-34-46 14-44c44 2 78 14 98 36z" fill="var(--leaf)"/><path d="M-24-40l10-126h38l10 126z" fill="#fff7ea"/><path d="M-20-86l4-36h42l4 36zM-24-40l2-22h54l2 22z" fill="#ff7a6b"/><path d="M6-166h18l10 126H12z" fill="#0b2a4a" opacity=".12"/><path d="M-22-166h54v-8h-54z" fill="#7c5128"/><path d="M-10-174h30v-24h-30z" fill="#ffd65a"/><path d="M-18-198h46L5-222z" fill="#ff7a6b"/><g class="night"><path d="M20-188L420-262v128z" fill="url(#sh-b)"/><path transform="scale(-1 1)" d="M10-188L330-248v104z" fill="url(#sh-b)"/></g></g>
+  <g transform="translate(758 500)"><path d="M-52 0h104c-6 22-20 32-36 32h-34C-34 32-46 22-52 0z" fill="#c8693a"/><path d="M-3-104h7V0h-7z" fill="#7c5128"/><path d="M8-98C40-66 52-38 54-10H8z" fill="#fff7ea"/><path d="M-8-86c-22 26-34 50-38 76h38z" fill="#ffc64d"/></g>
+  <path d="M900 520C1040 436 1220 404 1420 428c190-34 350-26 500 0v300H880z" fill="var(--mid)"/>
+  <g opacity=".95">${[[1236, 440, .62], [1300, 432, .86], [1366, 438, .54], [1716, 432, .7], [1782, 430, .92], [1852, 436, .6]].map(([x, y, s], i) => tree(x, y, s, i % 2 ? "leaf" : "leaf2")).join("")}</g>
+  <path d="M0 640C170 612 360 606 560 566c120-24 240-20 330-6V1080H0z" fill="url(#sh-s)"/>
+  <path d="M0 648C170 620 360 614 560 574c30-6 60-10 90-12-14-8-50-14-96-6C350 596 170 600 0 628z" fill="#fff" opacity=".8"/>
+  <g><path d="M-10 566h206v16H-10z" fill="#c99a5e"/><path d="M-10 578h206v8H-10z" fill="#8a5a2b"/><path d="M20 582v74M84 582v66M150 582v58M190 582v50" stroke="#8a5a2b" stroke-width="13" stroke-linecap="round"/><path d="M30 566v16M70 566v16M112 566v16M152 566v16" stroke="#8a5a2b" stroke-width="3" opacity=".6"/></g>
+  <path d="M620 1080C520 960 566 860 640 780 700 716 652 640 790 566 960 480 1180 486 1390 500s380-22 530 2V1080z" fill="url(#sh-g)"/>
+  <path d="M620 1080C520 960 566 860 640 780 700 716 652 640 790 566c22-12 44-22 68-30-110 70-90 160-160 240-70 84-108 180-10 304z" fill="#fff" opacity=".16"/>
+  <g class="day" fill="#fff" opacity=".1"><ellipse cx="1080" cy="600" rx="240" ry="32"/><ellipse cx="960" cy="880" rx="280" ry="50"/><ellipse cx="1500" cy="800" rx="300" ry="46"/></g>
+  <g class="dim"><path d="M1100 1080c-40-80 60-150 30-230-26-70-150-70-160-150-6-60 90-90 80-190h44c22 100-60 130-56 186 6 70 160 60 182 150 20 84-62 150-10 234z" fill="var(--sand1)"/><path d="M1100 1080c-40-80 60-150 30-230-26-70-150-70-160-150-6-60 90-90 80-190h12c8 104-76 134-72 192 8 74 136 76 158 148 24 80-66 150-28 230z" fill="var(--sand2)" opacity=".7"/></g>
+  <g>${tuftBig(1262, 640, .62, "leaf2")}${tuftBig(1392, 620, .56)}${tuftBig(1540, 640, .6, "leaf2")}${tuftBig(1206, 838, .8)}${tuftBig(1480, 812, .78, "leaf2")}${tuftBig(1580, 850, .86)}</g>
+  <g><path d="M1920 1080V498c-40-26-92-20-112 14-60 0-92 44-84 96-40 14-58 60-44 108-34 30-44 84-16 126-30 60-20 170 0 238z" fill="var(--rock)"/><path d="M1664 1080c-20-68-30-178 0-238-28-42-18-96 16-126-14-48 4-94 44-108-8-52 24-96 84-96-34 30-46 66-38 108-40 30-50 72-34 116-32 40-36 86-10 126-28 66-28 150-14 218z" fill="#fff" opacity=".24"/>
+    <path d="M1796 846c0-66 26-104 68-104 24 0 42 10 56 28v158h-124z" fill="#4a4152"/><path d="M1818 846c0-50 18-82 46-82" stroke="#6d6178" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M1748 640q18 14 14 40M1716 780q-14 24 2 46M1850 560q26 8 34 28" stroke="#4a4152" stroke-width="7" stroke-linecap="round" fill="none" opacity=".35"/>
+    <g fill="var(--gr1)"><path d="M1800 520q2-28 40-32h80v26q-22 14-44 2-20 18-42 4-18 12-34 0z"/><path d="M1716 618q2-22 34-26 26-2 36 12-10 18-30 12-18 14-40 2z"/></g></g>
+  <g fill="var(--rock)"><path d="M520 716c-3-20 12-34 34-35 24-1 38 13 40 35z"/><path d="M470 726c-1-12 6-20 19-20s20 7 21 20z"/><path d="M80 1016c-4-26 14-44 44-46 32-1 50 16 52 46z"/></g><path d="M528 700q6-12 20-13M92 996q8-16 26-18" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".4"/>
+  <g transform="translate(396 1010) rotate(-14)"><path d="M0-34l10 22 24 2-18 16 6 24L0 17l-22 13 6-24-18-16 24-2z" fill="#ff8f6b" stroke="#ff8f6b" stroke-width="12" stroke-linejoin="round"/><g fill="#ffd0b8"><circle cy="-16" r="3"/><circle cx="14" cy="-4" r="3"/><circle cx="-14" cy="-4" r="3"/><circle cx="9" cy="13" r="3"/><circle cx="-9" cy="13" r="3"/><circle r="4"/></g></g>
+  <g transform="translate(262 760) rotate(10)"><path d="M0 20C-30 16-38-6-28-22-14-36 14-36 28-22 38-6 30 16 0 20z" fill="#ffc4d4"/><path d="M0 18L-22-20M0 18l-8-46M0 18l8-46M0 18l22-38" stroke="#ef8fab" stroke-width="4" stroke-linecap="round"/></g>
+  <g fill="none" stroke="var(--sand2)" stroke-width="7" stroke-linecap="round" opacity=".8"><path d="M120 850q34-14 68 0M300 910q30-12 60 0M70 940q24-10 48 0M430 880q24-10 48 0"/></g>
+  <g>${[[700, 660, "#fff"], [728, 676, "#ffd65a"], [886, 650, "#ff9cc4"], [820, 980, "#fff"], [850, 996, "#c9a6ff"], [1310, 1010, "#ff9cc4"], [1340, 1026, "#fff"], [1236, 560, "#fff"], [1560, 980, "#ffd65a"], [1590, 994, "#fff"], [1420, 700, "#c9a6ff"], [690, 880, "#ffd65a"], [980, 560, "#c9a6ff"]].map(([x, y, c]) => bloom(x, y, 8, c, c === "#ffd65a" ? "#ff9f43" : "#ffd65a")).join("")}</g>
+  <g>${tuftBig(1690, 1092, 1.1, "leaf2")}${fern(660, 1092, 1.2, "leaf2")}${fern(1560, 1096, 1.1)}</g>
+</svg>`;
 
 // ---------- looking after them: drawings ----------
 // Food and tools, each in a 120 x 120 box.
@@ -591,7 +636,23 @@ const SMILES = {
       <path d="M140 146h120l-14 66q-46 22-92 0z" fill="#7a2230"/><g fill="var(--d)"><path d="M96 128c30-16 58-4 66 18 6 34 14 56 36 76l-4 26C140 256 78 212 96 128z"/><path d="M304 128c-30-16-58-4-66 18-6 34-14 56-36 76l4 26c54 8 116-36 98-120z"/></g><g stroke="#fff" stroke-width="8" stroke-linecap="round" fill="none" opacity=".25"><path d="M112 148c-2 28 6 48 22 64M288 148c2 28-6 48-22 64"/></g>` }),
 };
 
-// ---------- a packet for the album ----------
+// ---------- fruit, for the second sanctuary ----------
+// Each in a 120 x 120 box. n is how it is asked for, c the colour of its crumbs.
+const FRUIT = {
+  strawberry: { n: "a strawberry", c: "#ee4b4b", art: `<path d="M60 36C84 22 106 36 102 62 98 88 74 108 60 112 46 108 22 88 18 62 14 36 36 22 60 36z" fill="#ee4b4b"/><path d="M102 62C98 88 74 108 60 112 50 109 38 101 30 90c40 4 60-22 58-60 11 5 17 17 14 32z" fill="#c22f3a" opacity=".5"/><g fill="#ffe08a">${[[38, 56], [60, 54], [82, 56], [48, 74], [72, 74], [60, 92], [34, 74], [86, 74]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="2.600" ry="4"/>`).join("")}</g><path d="M60 38C50 46 38 46 30 38c8-2 12-6 14-12 6 0 10 2 13 5l1-15h6l1 15c3-3 7-5 13-5 2 6 6 10 14 12-8 8-22 8-32 0z" fill="#4fae55"/><path d="M29 50q3-8 10-11" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".55"/>` },
+  banana: { n: "a banana", c: "#ffd23f", art: `<path d="M26 14l11-3 5 12c2 34 26 60 62 64l7 9-5 9C54 112 18 74 26 14z" fill="#ffd23f"/><path d="M111 96l-5 9C54 112 18 74 26 14l6-2C28 64 58 98 111 96z" fill="#e5a51e"/><path d="M26 14l11-3 4 9-14 4zM104 87l7 9-5 9-6-3z" fill="#6f4a22"/><path d="M50 40c6 20 18 34 36 42" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".6"/>` },
+  pear: { n: "a pear", c: "#b7d84b", art: `<path d="M60 26c14 0 18 12 20 26 3 14 18 22 18 38 0 18-16 24-38 24S22 108 22 90c0-16 15-24 18-38 2-14 6-26 20-26z" fill="#b7d84b"/><path d="M60 26c14 0 18 12 20 26 3 14 18 22 18 38 0 18-16 24-38 24-12 0-22-2-29-7 46 4 56-26 40-46-8-12-6-24-11-35z" fill="#85ab25" opacity=".55"/><path d="M60 28c-1-8 1-14 6-19" stroke="#7c5128" stroke-width="6" stroke-linecap="round" fill="none"/>${leafy(62, 20, 30, .7)}<path d="M36 82q-3 10 3 17" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" opacity=".6"/>` },
+  blueberries: { n: "some blueberries", c: "#5a78e0", art: `${leafy(62, 34, 6, .85)}${leafy(56, 34, -150, .8, "#2f8d4b")}${[[36, 72], [84, 72], [60, 50], [60, 92]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="23" fill="#5a78e0"/><path d="M${x + 16} ${y - 16}a23 23 0 0 1-32 32c18 2 32-10 32-32z" fill="#3c51b0" opacity=".6"/><path d="M${x - 7} ${y - 3}l3-6 5 4 5-4 3 6-2 7h-12z" fill="#2f3f94"/><circle cx="${x - 10}" cy="${y - 11}" r="4" fill="#fff" opacity=".6"/>`).join("")}` },
+  mandarin: { n: "a mandarin", c: "#ff9a35", art: `<circle cx="60" cy="68" r="44" fill="#ff9a35"/><path d="M96 43a44 44 0 0 1-62 60c36 4 66-24 62-60z" fill="#dd6f12" opacity=".5"/><path d="M60 28v8" stroke="#7c5128" stroke-width="7" stroke-linecap="round"/>${leafy(60, 30, 18, 1)}<g fill="#dd6f12" opacity=".5"><circle cx="52" cy="84" r="2.500"/><circle cx="70" cy="92" r="2.500"/><circle cx="82" cy="70" r="2.500"/><circle cx="64" cy="66" r="2.500"/><circle cx="40" cy="70" r="2.500"/></g><path d="M29 60q5-17 20-22" stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none" opacity=".6"/>` },
+  watermelon: { n: "some watermelon", c: "#ff5f73", art: `<path d="M8 44h104c0 34-22 62-52 62S8 78 8 44z" fill="#3f9b4b"/><path d="M15 44h90c0 30-19 54-45 54S15 74 15 44z" fill="#e9f7d2"/><path d="M21 44h78c0 26-16 47-39 47S21 70 21 44z" fill="#ff5f73"/><path d="M99 44c0 26-16 47-39 47-9 0-17-3-23-9 32 2 48-16 48-38z" fill="#d93a55" opacity=".45"/><g fill="#33262c">${[[40, 56], [60, 54], [80, 56], [50, 70], [70, 70], [60, 82]].map(([x, y]) => `<path d="M${x} ${y - 5}q5 6 0 10-5-4 0-10z"/>`).join("")}</g>` },
+  grapes: { n: "some grapes", c: "#a062d8", art: `<path d="M60 8v18" stroke="#7c5128" stroke-width="7" stroke-linecap="round"/>${leafy(60, 22, 20, 1)}${leafy(60, 22, -146, .7, "#2f8d4b")}${[[34, 42], [60, 38], [86, 42], [46, 62], [74, 62], [60, 84], [33, 64], [87, 64], [60, 60], [48, 84], [73, 84], [60, 104]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="14.500" fill="${i % 3 ? "#a062d8" : "#8747c0"}"/><circle cx="${x - 5}" cy="${y - 5}" r="3.500" fill="#fff" opacity=".6"/>`).join("")}` },
+  pineapple: { n: "a pineapple", c: "#ffc22e", art: `<g fill="#3f9b4b"><path d="M60 40C44 36 34 26 32 12c12 4 20 10 24 18C54 20 55 10 60 2c5 8 6 18 4 28 4-8 12-14 24-18-2 14-12 24-28 28z"/></g><path d="M60 34C54 24 54 14 60 6c6 8 6 18 0 28z" fill="#6cc24a"/><path d="M60 34c20 0 30 16 30 40s-10 40-30 40-30-16-30-40 10-40 30-40z" fill="#ffc22e"/><path d="M90 74c0 24-10 40-30 40-9 0-16-3-21-10 26 4 42-20 34-66 11 6 17 18 17 36z" fill="#d98e12" opacity=".5"/><path d="M36 52l44 50M32 72l34 40M52 36l37 42M84 52l-44 50M88 72l-34 40M68 36L31 78" stroke="#c67c0c" stroke-width="3.500" stroke-linecap="round" opacity=".7"/>` },
+};
+const fruitPic = (k) => `<svg class="food" viewBox="0 0 120 120" aria-hidden="true">${FRUIT[k].art}</svg>`;
+// The bowl it goes in.
+const DISH = `<svg class="dish" viewBox="0 0 240 110" aria-hidden="true"><ellipse cx="120" cy="100" rx="92" ry="9" fill="#0b3b22" opacity=".18"/><ellipse cx="120" cy="26" rx="112" ry="22" fill="#2f8bb2"/><ellipse cx="120" cy="28" rx="98" ry="15" fill="#1f6f92"/><path d="M8 26c0 44 36 76 112 76s112-32 112-76c-12 14-56 22-112 22S20 40 8 26z" fill="#4fb3d9"/><path d="M232 26c0 44-36 76-112 76-20 0-38-2-53-7 82 6 128-18 142-54 11-4 19-9 23-15z" fill="#2f8bb2" opacity=".6"/><g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity=".9"><path d="M46 66l13 12 13-12 13 14 14-13 14 14 14-13 14 13 13-14 13 11"/></g></svg>`;
+
+// ---------- a pack for the album ----------
 // r is how rare the card inside is (the foil gives it away), torn is how far it has been ripped open, 0 to 3.
 const FOIL = [null, ["#ff8a73", "#dc4f3b"], ["#45bd84", "#1b7f50"], ["#6a92fb", "#3355c6"], ["#ffd353", "#d58d00"]];
 const PACKET = (r, torn = 0) => {
@@ -622,6 +683,7 @@ const KINDS = {
   sky: { n: "Sky", c: ["#8a86e8", "#e9e8ff", "#4a45ab"], beats: "water", why: "Wind pushes the waves about",
     i: "M2.5 8.2h10.7a1.7 1.7 0 1 0-1.6-2.3H9.4a3.9 3.9 0 1 1 3.8 4.5H2.5zM2.5 12.3h15.3a3.7 3.7 0 1 1-3.5 4.9h2.3a1.5 1.5 0 1 0 1.2-2.7H2.5zM2.5 16.4h8.3a2.7 2.7 0 1 1-2.6 3.6h2.2a.6.6 0 1 0 .4-1.4H2.5z" },
 };
+for (const k in KINDS) KINDS[k].k = k;
 const beatenBy = (k) => Object.keys(KINDS).find((x) => KINDS[x].beats === k);
 // How rare: its name, colour, and how likely it is to be in one of the next eggs.
 const RARITY = [null, { n: "Common", c: "#6f8a80", odds: 8 }, { n: "Uncommon", c: "#249a5d", odds: 4.5 }, { n: "Rare", c: "#4a74ee", odds: 2.2 }, { n: "Legendary", c: "#d98a00", odds: 1 }];
@@ -681,6 +743,7 @@ const ANIMALS = [
     good: "Swooping down as fast as a car.", bad: "Finding its dinner once the moa were gone.", f: "My Māori name is pouākai. I was the biggest eagle that ever lived!" },
 ];
 const SETS = [["dino", "Long, long ago"], ["nz", "Aotearoa New Zealand"]];
+for (const a of ANIMALS) a.kind = KINDS[a.t];
 const BY = Object.fromEntries(ANIMALS.map((a) => [a.id, a]));
 // Once every animal has hatched the eggs start again, with golden ones, then moonlight ones.
 const LOOKS = [
@@ -731,8 +794,10 @@ const PRINT = `<svg class="pr" viewBox="0 0 100 100" aria-hidden="true"><path fi
 const GIFT = `<svg class="gf" viewBox="0 0 120 120" aria-hidden="true"><ellipse cx="60" cy="112" rx="50" ry="7" opacity=".16"/><path d="M14 50h92v54q0 8-8 8H22q-8 0-8-8z" fill="#7a5fd0"/><path d="M74 50h32v54q0 8-8 8H74z" fill="#000" opacity=".1"/><path d="M50 50h20v62H50z" fill="#ffd34d"/><g class="lid"><rect x="8" y="34" width="104" height="22" rx="6" fill="#8f76e6"/><path d="M50 34h20v22H50z" fill="#ffe07a"/><path d="M60 34C46 34 28 30 30 16 32 4 54 8 60 34zM60 34c14 0 32-4 30-18C88 4 66 8 60 34z" fill="#ffd34d"/><path d="M58 30C50 28 38 26 39 18c2-6 14-2 19 12zM62 30c8-2 20-4 19-12-2-6-14-2-19 12z" fill="#e0a51e"/></g></svg>`;
 const GEM = `<path d="M6 .8L11.2 6 6 11.2.8 6z"/>`;
 const gems = (r) => `<span class="gems">${`<svg viewBox="0 0 12 12" aria-hidden="true">${GEM}</svg>`.repeat(r)}</span>`;
-const kindIcon = (k) => `<svg class="ki" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${KINDS[k].i}"/></svg>`;
-const kindDot = (k) => `<span class="kd" style="background:${KINDS[k].c[0]}" title="${KINDS[k].n}">${kindIcon(k)}</span>`;
+// k is one of the five kinds by name, or any kind itself: the cards of an album bring their own.
+const kindOf = (k) => KINDS[k] || k;
+const kindIcon = (k) => `<svg class="ki" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${kindOf(k).i}"/></svg>`;
+const kindDot = (k) => `<span class="kd" style="background:${kindOf(k).c[0]}" title="${esc(kindOf(k).n)}">${kindIcon(k)}</span>`;
 const I = {
   lock: "M12 17a2 2 0 0 0 1-3.7V11h-2v2.3A2 2 0 0 0 12 17zm6-9h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9z",
   home: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
@@ -794,14 +859,38 @@ function readReward(i) {
   return { uid: i.uid, name: i.summary, icon: f.icon || "🎁", stars: Math.max(1, int(f.stars, 1)), check: f.check === "yes", once: f.once === "yes", away: i.status === "completed" };
 }
 function readLog(i) { const f = fields(i.description); return { ...f, uid: i.uid, name: i.summary, icon: f.icon || "⭐", stars: int(f.stars), at: f.at || "" }; }
+// What is kept with each one: which kinds it has beaten, its last day of battles, how it was last looked after, and its hearts.
+function readLife(f) {
+  const beat = {}, p = /^(\S+) (\d+)$/.exec(f.played || "") || [], [day, ...did] = (f.care || "").split(" ");
+  for (const [, k, n] of (f.beat || "").matchAll(/([a-z]+) (\d+)/gi)) beat[k] = int(n);
+  return { beat, wins: Object.values(beat).reduce((x, y) => x + y, 0), played: { day: p[1] || "", n: int(p[2]) }, care: { day, did }, hearts: int(f.hearts) };
+}
 function readAnimal(i) {
-  const f = fields(i.description), beat = {}, p = /^(\S+) (\d+)$/.exec(f.played || "") || [], [day, ...did] = (f.care || "").split(" ");
-  for (const [, k, n] of (f.beat || "").matchAll(/([a-z]+) (\d+)/g)) if (KINDS[k]) beat[k] = int(n);
-  return { uid: i.uid, name: i.summary, id: BY[f.species] ? f.species : ANIMALS[0].id, look: Math.min(LOOKS.length - 1, int(f.look)), n: int(f.n), hatched: f.hatched || "",
-    beat, wins: Object.values(beat).reduce((x, y) => x + y, 0), played: { day: p[1] || "", n: int(p[2]) }, care: { day, did }, hearts: int(f.hearts) };
+  const f = fields(i.description);
+  return { uid: i.uid, name: i.summary, id: BY[f.species] ? f.species : ANIMALS[0].id, look: Math.min(LOOKS.length - 1, int(f.look)), n: int(f.n), since: f.hatched || "", ...readLife(f) };
 }
 const writeJob = (j) => ["icon: " + j.icon, "stars: " + j.stars, "when: " + j.when, j.days && j.days.length && j.days.length < 7 ? "days: " + j.days.join(",") : "", j.check ? "check: yes" : "", j.once ? "once: yes" : ""].filter(Boolean).join("\n");
 const writeReward = (r) => ["icon: " + r.icon, "stars: " + r.stars, r.check ? "check: yes" : "", r.once ? "once: yes" : ""].filter(Boolean).join("\n");
+
+// ---------- badges ----------
+// Badges for the kinds of card an album can have, 24 x 24. Its list says which kind gets which.
+const turned = (n, a, r) => Array.from({ length: n }, (_, i) => a.map(([x, y], j) => { const t = i * 2 * Math.PI / n, c = Math.cos(t), s = Math.sin(t); return `${j ? "L" : "M"}${(12 + x * c - y * s).toFixed(2)} ${(12 + x * s + y * c).toFixed(2)}`; }).join("") + "z").join("") + (r || "");
+const dot = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0-${r * 2} 0z`;
+const BADGES = {
+  paw: `M12 11.2c3 0 6.200 3.400 6.200 6.500 0 2-1.500 3.100-3.200 3.100-1.200 0-1.900-.6-3-.6s-1.800.6-3 .6c-1.700 0-3.200-1.100-3.200-3.100 0-3.100 3.200-6.500 6.200-6.500z${dot(4.6, 11, 2.2)}${dot(9, 6, 2.4)}${dot(15, 6, 2.4)}${dot(19.4, 11, 2.2)}`,
+  leaf: KINDS.leaf.i, flame: KINDS.fire.i, drop: KINDS.water.i, stone: KINDS.stone.i, wind: KINDS.sky.i,
+  bolt: "M13.500 1.500L5 13.500h5.500L9 22.500l9.500-13h-5.800z",
+  flake: turned(6, [[-1.1, 0], [-1.1, -10.5], [1.1, -10.5], [1.1, 0]]) + turned(6, [[-1.1, -6.2], [-4.2, -8.6], [-3, -10], [0, -7.6], [3, -10], [4.2, -8.6], [1.1, -6.200]]),
+  weights: "M1.500 9.500h2.500v5H1.500zM5 6.500h3.500v11H5zM9.500 10.600h5v2.800h-5zM15.500 6.500H19v11h-3.500zM20 9.500h2.500v5H20z",
+  bubbles: `${dot(9, 14.5, 6.500)}${dot(17.6, 7, 4)}${dot(19, 17.500, 2.500)}${dot(8.400, 4, 2)}M5.800 13.600c.4-1.600 1.500-2.700 3-3.100l-.4-1.300c-2 .5-3.500 2.100-3.900 4.100z`,
+  hill: "M1.500 19.500L8.700 6.200q.8-1.200 1.600 0l3.700 6.500 1.900-2.700q.8-1 1.600 0l5 9.500z",
+  sparkle: "M10 3c.9 5.400 3.200 7.900 8.500 9-5.300 1.100-7.600 3.600-8.500 9-.9-5.400-3.200-7.900-8.500-9C6.800 10.900 9.100 8.400 10 3zM18.700 2c.4 2.300 1.400 3.300 3.600 3.800-2.200.4-3.200 1.500-3.600 3.700-.4-2.200-1.400-3.300-3.600-3.700 2.200-.5 3.200-1.500 3.600-3.800z",
+  bug: "M8.200 7.300C8.400 5 9.900 3.500 12 3.500s3.600 1.500 3.800 3.800zM11.200 8.500v13C7.500 21.200 5.500 18.400 5.500 15c0-2.700 1-5 2.400-6.500zM12.800 8.500h3.300c1.400 1.500 2.400 3.800 2.400 6.500 0 3.400-2 6.200-5.700 6.500zM2 9.500l2.700 1.300-.6 1.300-2.700-1.300zM22 9.500l-2.700 1.300.6 1.300 2.700-1.300zM1.500 15h2.800v1.500H1.500zM19.700 15h2.800v1.500h-2.800z",
+  ghost: `M12 2.300A7.700 7.700 0 0 0 4.300 10v11.700l2.600-2 2.500 2 2.600-2 2.600 2 2.500-2 2.600 2V10A7.700 7.700 0 0 0 12 2.300z${dot(9.100, 10, 1.600)}${dot(14.900, 10, 1.600)}`,
+  tail: "M3.500 21.500C2 12 7.500 3.500 20.500 2.500c-1.800 1.700-2.700 3.300-2.800 5.200-1.700-.6-3.200-.2-4.300 1.300-1.900-.6-3.400 0-4.400 1.700l2.200 1.300-3 1 1.800 1.800-3.200.6C5.500 17.300 4.500 19.300 3.500 21.500z",
+  cog: turned(8, [[-2, -7], [-1.500, -10.800], [1.500, -10.800], [2, -7]]) + dot(12, 12, 7.600) + dot(12, 12, 3),
+  flower: turned(5, [[-.5, -3], [-3.600, -5.400], [-3.300, -9], [0, -10.600], [3.300, -9], [3.600, -5.400], [.5, -3]]) + dot(12, 12, 2.500),
+};
 
 // ---------- battles: the rules ----------
 // Friendly ones. An animal that runs out of hearts has a nap, and nothing is ever lost.
@@ -823,7 +912,8 @@ const beatenMove = (m) => (m + 2) % 3; // the one that m beats
 const answerTo = (m) => (m + 1) % 3; // the one that beats m
 const bestMove = (a) => MOVES.reduce((b, v, i) => (a.s[v.s] > a.s[MOVES[b].s] ? i : b), 0);
 const heartsOf = (a) => 5 + Math.ceil(a.s[2] / 3);
-const powerOf = (a, m, other) => (m === SPECIAL || a.s[MOVES[m].s] >= 7 || m === bestMove(a) ? 2 : 1) + (KINDS[a.t].beats === other.t ? 1 : 0);
+const strong = (a, b) => [].concat(a.kind.beats).includes(b.kind.k); // a kind beats one other, or a few
+const powerOf = (a, m, other) => (m === SPECIAL || a.s[MOVES[m].s] >= 7 || m === bestMove(a) ? 2 : 1) + (strong(a, other) ? 1 : 0);
 const total = (a) => a.s.reduce((n, x) => n + x);
 
 // One turn. win says who got through (0 or 1, or -1 for neither or both), lost is the hearts each gives up.
@@ -848,7 +938,8 @@ function visitorMove(a, last) {
 // better than the child's best animal it may be.
 const LEVELS = [{ wins: 0, shows: 1, less: 1, special: 0, reach: 3, hint: true }, { wins: 6, shows: .65, less: 0, special: 4, reach: 6 }, { wins: 20, shows: .35, less: -1, special: 3, reach: 99 }];
 
-// What each animal calls its strong, fast and clever moves, and its special.
+// What each animal calls its strong, fast and clever moves, and its special. A card brings its own.
+const tricksOf = (s) => s.tricks || TRICKS[s.id];
 const TRICKS = {
   rex: ["Big stomp", "Thunder run", "Good sniff", "Mighty roar"],
   tri: ["Head push", "Gallop", "Frill flash", "Three-horn charge"],
@@ -907,7 +998,6 @@ const CARE = {
   moa: { eats: "leaves", no: "fish meat worm moth", say: "Moa ate leaves and twigs.", shine: "Birds have no teeth. This beak could snip off twigs!", smile: "beak", mouth: [192, 34], mud: "120,76 32,104 80,122 136,36 62,84 112,110 54,114", beak: ["#f3dfb2", "#c9ab6d"] },
   pouakai: { eats: "meat", no: "fern leaves kowhai berries", say: "Pouākai ate meat.", shine: "Birds have no teeth. What a big hooked beak!", smile: "beak", mouth: [152, 50], mud: "94,38 96,146 170,34 32,34 108,98 58,66 150,70", beak: ["#ffc63d", "#d0901a"] },
 };
-const mouthOf = (a) => { const c = CARE[a.id], k = c.smile; return k === "sharp" || k === "flat" ? SMILES.teeth(k === "sharp") : k === "jaws" ? SMILES.jaws() : SMILES.beak(c, k === "thin" ? .6 : 1); };
 const places = (text) => text.split(" ").map((p) => p.split(",").map(Number));
 
 // A job of the child's own that is the same thing, told by its picture. Doing it first makes an animal extra happy.
@@ -926,48 +1016,75 @@ const homeOf = (a) => { const [x, y, w] = HOMES[a.id]; return a.look ? [x + w * 
 // Where new things can go.
 const PLOTS = [[230, 560, 150], [820, 548, 140], [960, 560, 140], [1210, 536, 140], [1450, 556, 142], [1680, 620, 160],
   [190, 720, 180], [590, 700, 176], [930, 720, 180], [1380, 730, 180], [1660, 716, 170],
-  [150, 936, 210], [430, 900, 200], [720, 884, 206], [1056, 1056, 200], [358, 1062, 164], [564, 1062, 164], [848, 1062, 200], [1412, 1062, 200], [1600, 1056, 204]];
+  [150, 936, 210], [430, 900, 200], [720, 884, 206], [1056, 1056, 200], [358, 1062, 164], [564, 1062, 164], [848, 1062, 200], [1412, 1062, 200], [1664, 966, 160]];
 
 // ---------- an album of cards from somewhere else ----------
-// As well as its own animals the page can keep an album. Its cards come out of packets, and a packet comes every
-// so many stars, just as an egg does. What the cards are is not in this file: it is in a list on the house's own
+// As well as its own animals the page can keep an album. Its cards come out of packs, a few in each, and a pack comes
+// every so many stars, just as an egg does. What the cards are is not in this file: it is in a list on the house's own
 // server (album: {list: /local/sam-album.json}). If the list says where the pictures are, each one is shown straight
-// from the website it belongs to, once the child has found it: whole, still, and with a credit. Nothing is copied or
-// kept, no request says where it came from, and a card whose picture won't come still works.
+// from the website it belongs to, once the child has found it or it comes to visit: whole, still, and with a credit.
+// Nothing is copied or kept, no request says where it came from, and a card whose picture won't come still works.
+// Whatever happens in the sanctuary or in a battle happens around the picture, never on it.
 //
 //   { "name": "Stamps", "first": 3, "pages": 5, "picture": "https://example.org/large/{000}.png", "small": "…", "credit": "…",
 //     "site": "https://example.org", "blank": "…", "kinds": { "Bird": "#4a90dc" }, "powers": [["Size", "#e5586b", "is very big"]],
 //     "even": "is good at a bit of everything", "small_one": [55, "is little and still learning"], "full": 150,
 //     "cards": [{ "no": 3, "n": "Kiwi", "k": ["Bird"], "r": 2, "p": [40], "f": 3, "say": "Keywee", "b": "can't fly" }] }
 //
-// first is the card in the very first packet. {000} is the card's number. f is the number of the first of its family.
+// first is a card in the very first pack. {000} is the card's number. f is the number of the first of its family.
 // b is something about it, to follow its name. Without one it is described by its highest power.
+//
+// With two more things the cards get a sanctuary of their own and can battle, by the same rules as the animals:
+//   "types": { "Bird": { "i": "wind", "at": "sky", "spot": "high", "beats": ["Bug"], "moves": ["Flap", "Swoop", "Loop", "Dive"] } }
+//            i is a badge (BADGES), at a place close up (PLACES), spot where it likes to be (SPOTS), and moves are what it
+//            calls its strong, fast and clever move and its special
+//   on a card "s": [4, 7, 3, 6], how strong, fast, tough and clever it is, out of ten. It may have "t", the kind it battles
+//            as (left out, its first one), and "x", a special of its own
 const albums = new Map();
-function albumFrom(url, seed) {
-  const key = url + "|" + seed;
+const blend = (a, b, part) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - part) + parseInt(b.slice(i, i + 2), 16) * part).toString(16).padStart(2, "0")).join("");
+function albumFrom(url, seed, size) {
+  const key = url + "|" + seed + "|" + size;
   if (!albums.has(key)) {
     const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); }).then((d) => {
       const cards = (d.cards || []).filter((c) => c.no && c.n);
       if (!cards.length) throw new Error("no cards in " + url);
-      for (const c of cards) { c.r = Math.min(4, Math.max(1, int(c.r, 1))); c.k = c.k || []; c.p = c.p || []; c.f = c.f || c.no; }
-      return { kinds: {}, powers: [], pages: 1, full: 100, ...d, cards, by: new Map(cards.map((c) => [c.no, c])), order: dealOrder(cards, seed, d.first) };
+      const al = { kinds: {}, powers: [], pages: 1, full: 100, ...d, cards, by: new Map(cards.map((c) => [c.no, c])) }, sorts = {};
+      for (const [k, t] of Object.entries(d.types || {})) { const c = al.kinds[k] || "#6f8a80"; sorts[k] = { k, n: k, c: [c, blend(c, "#ffffff", .8), blend(c, "#10231c", .42)], beats: [], moves: [], ...t, i: BADGES[t.i] || BADGES.sparkle }; }
+      for (const c of cards) {
+        c.r = Math.min(4, Math.max(1, int(c.r, 1))); c.k = c.k || []; c.p = c.p || []; c.f = c.f || c.no;
+        const kind = sorts[c.t || c.k[0]]; Object.assign(c, { al, id: "c" + c.no, v: 1 });
+        if (kind) Object.assign(c, { t: kind.k, kind, tricks: [...kind.moves.slice(0, 3), c.x || kind.moves[3]] });
+      }
+      // It is only a second sanctuary if every card can live there.
+      al.alive = cards.every((c) => c.kind && c.s && c.s.length === 4); al.sorts = [...new Set(cards.map((c) => c.kind))].filter(Boolean).sort((a, b) => (a.n < b.n ? -1 : 1));
+      al.order = dealOrder(cards, seed, d.first, size);
+      return al;
     });
     p.catch(() => albums.delete(key));
     albums.set(key, p);
   }
   return albums.get(key);
 }
-// Which card is in which packet. Like the eggs, it is worked out from the child's name, so every screen agrees, and
+// Which cards are in which pack. Like the eggs, it is worked out from the child's name, so every screen agrees, and
 // nothing comes twice. Each sort is spread evenly over the album, so the luck never runs dry: there is a rare one or
-// better in every ten or so, and the legendary ones are far apart, with none in the first few packets.
-function dealOrder(cards, seed, first) {
+// better in every three or four packs, and the legendary ones are far apart, with none in the first few. No pack holds
+// only common ones for as long as there are others to go round, and the best in a pack is turned over last.
+function dealOrder(cards, seed, first, size = 1) {
   const luck = (c, s = "") => chance(`${seed}/album/${s}${c.no}`), mix = (l) => [...l].sort((a, b) => luck(a) - luck(b)), of = (r) => mix(cards.filter((c) => c.r === r));
   const at = new Map(), spread = (l, sway) => l.forEach((c, i) => at.set(c, (i + .5 + (luck(c, "at") - .5) * sway) / l.length));
   const top = of(4), best = of(3), each = (top.length + best.length) / (top.length || 1);
   top.forEach((c, i) => best.splice(Math.max(1, Math.floor((i + .5 + (luck(c, "of") - .5) * .6) * each)), 0, c));
   spread(best, .5); spread(of(2), 1); spread(of(1), 1);
   const out = [...cards].sort((a, b) => at.get(a) - at.get(b)), one = out.findIndex((c) => c.no === first);
-  return one > 0 ? [...out.splice(one, 1), ...out] : out;
+  if (one > 0) out.unshift(...out.splice(one, 1));
+  const packs = Array.from({ length: Math.ceil(out.length / size) }, (_, i) => out.slice(i * size, (i + 1) * size)), good = (p) => p.filter((c) => c.r > 1 && c.no !== first);
+  if (size > 1) packs.forEach((p, i) => {
+    if (p.some((c) => c.r > 1)) return;
+    // The nearest pack with one to spare swaps its plainest good one for a common one.
+    const from = packs.map((q, j) => [Math.abs(j - i), q]).filter(([, q]) => good(q).length && q.filter((c) => c.r > 1).length > 1).sort((a, b) => a[0] - b[0])[0]; if (!from) return;
+    const c = good(from[1]).sort((a, b) => a.r - b.r)[0], n = p.length - 1; from[1][from[1].indexOf(c)] = p[n]; p[n] = c;
+  });
+  return packs.flatMap((p) => p.sort((a, b) => a.r - b.r));
 }
 // A card's picture. The page takes away one that won't load, and the frame behind it shows. later: not asked for yet.
 const photo = (al, c, big, later) => {
@@ -981,16 +1098,137 @@ const bestAt = (al, c) => {
   return !c.p.length ? "" : c.p.length > 1 && top === Math.min(...c.p) ? al.even || "" : few && top < few[0] ? few[1] : (al.powers[c.p.indexOf(top)] || [])[2] || "";
 };
 const kindLine = (c) => (c.k.length ? `${/^[AEIOU]/.test(c.k[0]) ? "An" : "A"} ${c.k.join(" and ")} type.` : "");
-const readFound = (i) => { const f = fields(i.description); return { uid: i.uid, name: i.summary, no: int(f.no), n: int(f.n), found: f.found || "" }; };
+const readFound = (i) => { const f = fields(i.description); return { uid: i.uid, name: i.summary, no: int(f.no), n: int(f.n), since: f.found || "", look: 0, ...readLife(f) }; };
+// A picture on a stand, so that it can be out and about. The picture itself is only ever moved with its frame.
+const frame = (c, later) => `<span class="an fram" style="--k:${tint(c.al, c)}"><svg viewBox="0 0 200 214" aria-hidden="true"><path d="M48 190v18M152 190v18" stroke="#7c5128" stroke-width="13" stroke-linecap="round"/><rect x="5" y="4" width="190" height="192" rx="32" fill="#fff" stroke="var(--k)" stroke-width="9"/></svg>${photo(c.al, c, false, later)}</span>`;
 function foundCard(al, c, got, have) {
-  const fam = al.cards.filter((x) => x.f === c.f), best = bestAt(al, c), day = got.found && new Date(got.found + "T12:00");
+  const fam = al.cards.filter((x) => x.f === c.f), best = bestAt(al, c), day = got.since && new Date(got.since + "T12:00");
   return `<article class="acard found r${c.r}" style="--k:${tint(al, c)}"><div class="in">
-    <div class="ah"><b>${esc(c.n)}</b><em>No. ${c.no}</em></div><div class="pane">${photo(al, c, true)}</div>
+    <div class="ah"><b>${esc(c.n)}</b>${got.wins ? `<span class="rzp">${rosette(got.wins)}</span>` : ""}${got.hearts ? `<span class="ph"><i>${heartPic}</i>${got.hearts}</span>` : ""}<em>No. ${c.no}</em></div><div class="pane">${photo(al, c, true)}</div>
     <div class="meta"><span class="types">${c.k.map((k) => `<span style="background:${al.kinds[k] || "#6f8a80"}">${esc(k)}</span>`).join("")}</span><span class="rar" style="background:${RARITY[c.r].c}">${gems(c.r)}${RARITY[c.r].n}</span></div>
     <div class="stats">${al.powers.map(([n, col], i) => `<div><span>${esc(n)}</span><span class="tr"><i style="width:${Math.min(100, c.p[i] / al.full * 100)}%;background:${col}"></i></span><span>${c.p[i]}</span></div>`).join("")}</div>
     ${fam.length > 1 ? `<div class="fam"><span>Its family</span><div>${fam.map((x) => (x === c ? `<span class="self">${photo(al, x)}</span>` : have.has(x.no) ? `<button data-a="found:${x.no}" aria-label="${esc(x.n)}">${photo(al, x)}</button>` : `<button class="no" data-a="hunt:${x.no}" aria-label="Number ${x.no}, not found yet">?</button>`)).join("")}</div></div>` : ""}
     <div class="lines"><p>${best ? `${esc(c.n)} ${esc(best)}. ` : ""}${day && !isNaN(day) ? `Found on ${day.toLocaleDateString("en-NZ", { day: "numeric", month: "long" })}.` : ""}</p>${al.picture && al.credit ? `<p class="cr">${esc(al.credit)}</p>` : ""}</div>
   </div></article>`;
+}
+
+// ---------- the two worlds ----------
+// The page's own animals have a sanctuary, and so have the cards of an album. Both can be looked after and can battle.
+// Everything that differs between the two is here. The screens only ask: who is it, what does it look like, what does
+// it eat? a is one that has been collected, or a visitor. A card is c, an animal has only an id and a look.
+const spOf = (a) => a.c || BY[a.id];
+const faceOf = (a, o = {}) => (a.c ? frame(a.c, o.later) : pic(a.id, a.look, o));
+const sortOf = (a) => (a.c ? a.c.k.join(" and ") : animalName(BY[a.id], a.look));
+const cry = (a, k) => (a.c ? sound.tune(a.c.no, k) : sound.voice(BY[a.id], k));
+const placeOf = (a) => place(a.c ? a.c.kind.at : BY[a.id].t);
+const flies = (a) => !a.c && BY[a.id].fly;
+// Where a thought comes out: across from the middle and up from the feet, as parts of its width.
+const headOf = (a) => { if (a.c) return [.26, 1.08]; const h = BY[a.id].hat; return [h[0] / 200 - .5, (172 - h[1]) / 200]; };
+// The same as places in its picture, for the styles. A thought goes on the side with more room.
+const headAt = (a) => { if (a.c) return `--hx:74%;--hy:97%`; const h = BY[a.id].hat; return `--hx:${h[0] / 2}%;--hy:${(100 - h[1] / 1.8).toFixed(1)}%`; };
+const headLeft = (a) => !a.c && BY[a.id].hat[0] > 138;
+
+// ---------- what it eats ----------
+// An animal eats what it really eats, or ate. A card likes a piece of fruit, another one each day.
+function dietOf(a) {
+  if (!a.c) {
+    const c = CARE[a.id], n = (k) => FOODS[k].n;
+    return { want: c.eats, other: c.no.split(" "), pic: foodPic, n, crumb: (k) => FOODS[k].c, mouth: [c.mouth[0] / 200, c.mouth[1] / 180],
+      ask: `${a.name} is hungry. Which food does ${a.name} eat?`, no: (k) => `${a.name} doesn't eat ${n(k)}.`, yum: `Yum! ${c.say}` };
+  }
+  const all = Object.keys(FRUIT), want = all[Math.floor(chance(`${isoDay()}/fruit/${a.c.no}`) * all.length)], n = (k) => FRUIT[k].n;
+  return { want, other: all.filter((k) => k !== want), pic: fruitPic, n, crumb: (k) => FRUIT[k].c, mouth: [.5, .93], bowl: true,
+    ask: `${a.name} would like ${n(want)}. Can you find it?`, no: () => `Not that one. ${a.name} would like ${n(want)}.`, yum: "Yum! Thank you." };
+}
+const wishPic = (op, a) => { if (op !== "feed") return tool(TOOLS[op].art); const d = dietOf(a); return d.pic(d.want); };
+const wishWord = (op, a) => { if (op === "feed") { const d = dietOf(a); return d.n(d.want); } return op === "wash" ? "a wash" : beaky(a) ? "a beak polish" : "clean teeth"; };
+
+// ---------- mud ----------
+// On an animal it is well inside its outline and off its face. On a card it only ever gets on the frame.
+const RIM = [[.032, .2], [.3, .022], [.76, .022], [.968, .34], [.968, .74], [.62, .915], [.13, .9]];
+const mudOf = (a) => (a.c ? RIM : places(CARE[a.id].mud).map(([x, y]) => [x / 200, y / 180])).map(([x, y]) => ({ x, y }));
+const patch = (x, y, s = 26) => MUD.replace("<svg ", `<svg x="${(x - s / 2).toFixed(1)}" y="${(y - s / 2).toFixed(1)}" width="${s}" height="${s}" `);
+const muddy = (a, html) => (a.c ? html.replace(/<\/span>$/, `<svg class="rimmud" viewBox="0 0 200 214" aria-hidden="true">${RIM.map(([x, y]) => patch(x * 200, y * 214, 23)).join("")}</svg></span>`)
+  : html.replace(/<\/svg>$/, places(CARE[a.id].mud).map(([x, y]) => patch(x, y)).join("") + "</svg>"));
+
+// ---------- teeth ----------
+// An animal shows its own teeth, beak or jaws. For the cards it is a mirror with somebody's smile in it, always the
+// same one, so that it is nobody's likeness.
+const beaky = (a) => !a.c && ["beak", "thin"].includes(CARE[a.id].smile);
+const MIRROR = ["#b4bbee", "#8d95d6", "#e4e7fd", "#ffd65a"];
+function mouthOf(a) {
+  if (a.c) return { ...SMILES.teeth(false), coat: MIRROR };
+  const c = CARE[a.id], k = c.smile;
+  return { ...(k === "sharp" || k === "flat" ? SMILES.teeth(k === "sharp") : k === "jaws" ? SMILES.jaws() : SMILES.beak(c, k === "thin" ? .6 : 1)), coat: coat(BY[a.id], a.look) };
+}
+const BRUSHING = ["Round and round, nice and gentle.", "Top ones first, then the bottom ones.", "Don't forget the ones at the back!", "Two minutes, twice a day. That's how teeth stay strong!"];
+const shineOf = (a) => (a.c ? BRUSHING[Math.floor(chance(isoDay() + "/teeth/" + a.c.no) * BRUSHING.length)] : CARE[a.id].shine);
+
+// ---------- where they are ----------
+// The shore, 1920 x 1080: across, down (where the feet are) and how wide. Each part suits some kinds best. The ones
+// marked at the end have only sky or sea above them, so a thought there never covers somebody else's picture.
+const SPOTS = {
+  water: [[258, 716, 150, 1], [214, 936, 180], [476, 884, 170]],
+  meadow: [[770, 720, 150, 1], [716, 952, 182], [1010, 802, 160], [966, 1000, 170]],
+  grass: [[1290, 748, 156, 1], [1356, 986, 184]],
+  rocks: [[1632, 716, 152, 1], [1788, 964, 184]],
+  high: [[1104, 590, 130, 1], [1500, 580, 130, 1]],
+};
+const AWAY = 12; // how many of them are out on the shore at once
+const SHORE_PLOTS = [[610, 704, 140], [888, 640, 130], [1240, 568, 128], [1640, 546, 128], [440, 692, 140], [1152, 742, 126], [1168, 934, 168], [1462, 752, 160], [1572, 906, 166],
+  [90, 1062, 150], [250, 1064, 150], [420, 1062, 160], [584, 1066, 138], [762, 1066, 132], [1150, 1068, 150], [66, 800, 118], [1362, 566, 120], [1852, 508, 112]];
+const WORLDS = {
+  animals: { cls: "hills", land: LAND, plots: PLOTS, first: ["apple", "pond", "nest"], tour: "care", garden: "garden" },
+  album: { cls: "shore", land: SHORE, plots: SHORE_PLOTS, first: ["swing", "flowers", "fall"], tour: "shore", garden: "garden2" },
+};
+
+// One world as it is now: who has been collected, who would like something, and what grows there.
+class Side {
+  constructor(st, key) { this.st = st; this.key = key; Object.assign(this, WORLDS[key], { cardy: key === "album" }); this.helper = WORLDS[key].garden; }
+  get list() {
+    if (!this.cardy) return this.st.animals;
+    const al = this.st.al; return al ? this.st.album.filter((a) => a.c || (al.by.has(a.no) && Object.assign(a, { c: al.by.get(a.no), id: "c" + a.no }))) : [];
+  }
+  get title() { return this.cardy ? "My " + this.st.al.name : "My animals"; }
+  get all() { return this.cardy ? this.st.al.cards.length : ANIMALS.length; }
+  get found() { return this.cardy ? this.list.length : new Set(this.st.animals.map((a) => a.id)).size; }
+  get sorts() { return this.cardy ? this.st.al.sorts : Object.values(KINDS); }
+  // What comes next: an egg or a pack.
+  get next() {
+    if (this.cardy) { const p = this.st.pack(this.st.al); return { ...p, over: !p.cards.length, pic: PACKET(p.cards.length ? p.best : 1), word: "pack" }; }
+    const e = this.st.egg(); return { ...e, waiting: +e.ready, pic: eggPic(e.next, e.ready ? 2 : e.part > .66 ? 1 : 0), word: "egg" };
+  }
+  // A medal for each kind that has been beaten. All of them make a cup, and then a new set begins.
+  get medals() {
+    const l = this.list, n = Object.fromEntries(this.sorts.map((k) => [k.k, l.reduce((s, a) => s + (a.beat[k.k] || 0), 0)]));
+    return { n, cups: Math.min(...Object.values(n)), wins: Object.values(n).reduce((x, y) => x + y, 0) };
+  }
+  // Who would like what today: one meal, one wash and one brush of the teeth, shared out among them.
+  // It is worked out from the date, so every screen agrees and nothing has to run at midnight. One that
+  // came today joins in from tomorrow, so that it never moves a wish that was already there.
+  get wishes() {
+    const t = isoDay(), l = this.list, old = l.filter((a) => a.since < t), all = old.length ? old : l.slice(0, this.cardy ? 3 : 1);
+    const draw = all.map((a) => ({ a, k: chance(t + "/" + a.id + a.look) })).sort((x, y) => x.k - y.k);
+    return draw.length ? WISHES.map((op, i) => { const { a } = draw[i % draw.length]; return { op, a, done: a.care.day === t && a.care.did.includes(op) }; }) : [];
+  }
+  // Hearts from looking after them turn into things for the sanctuary, one for every so many.
+  get hearts() { return this.list.reduce((n, a) => n + a.hearts, 0); }
+  get planted() { return this.st.val(this.helper).split(",").map((x) => x.split(":")).filter(([k, i]) => THINGS[k] && this.plots[i]).map(([k, i]) => ({ k, i: +i })); }
+  get gifts() {
+    const st = this.st, every = st.cfg.gift_every, had = this.planted.length, over = Math.max(0, this.hearts - had * every), full = had >= Object.keys(THINGS).length;
+    return { every, full, n: full || !st.h.states[st.id[this.helper]] ? 0 : Math.floor(over / every), over };
+  }
+  // Who is out today, each with its place: [who, [across, down, how wide]]. All the animals fit. Of the cards it is the
+  // ones that would like something, today's new ones, and others that take turns from day to day.
+  get out() {
+    if (!this.cardy) return this.st.animals.map((a) => [a, homeOf(a)]);
+    const t = isoDay(), l = this.list, wish = new Set(this.wishes.map((w) => w.a)), fresh = l.filter((a) => a.since >= t && !wish.has(a)).slice(3 - AWAY);
+    const rest = l.filter((a) => a.since < t && !wish.has(a)).map((a) => [chance(t + "/out/" + a.c.no), a]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+    const free = Object.entries(SPOTS).flatMap(([z, s]) => s.map((p) => [z, p])), find = (f) => { const i = free.findIndex(f); return i < 0 ? null : free.splice(i, 1)[0][1]; };
+    const take = (a) => { const z = a.c.kind.spot, w = wish.has(a); return find((f) => f[0] === z && (!w || f[1][3])) || find((f) => !w || f[1][3]) || find(() => true); };
+    return [...wish, ...rest.slice(0, AWAY - wish.size - fresh.length), ...fresh].map((a) => [a, take(a)]);
+  }
+  ask(op, data) { return this.st.ask(op, this.cardy ? { side: "album", ...data } : data); }
 }
 
 // ---------- what Home Assistant knows ----------
@@ -1009,12 +1247,14 @@ class Store {
       goal: cfg.goal || `input_text.${p}_goal`,
       buddy: cfg.buddy || `input_text.${p}_buddy`,
       garden: cfg.garden || `input_text.${p}_sanctuary`,
+      garden2: cfg.garden2 || `input_text.${p}_second_sanctuary`,
       theme: cfg.theme || "input_select.seasonal_theme",
       sun: "sun.sun",
     };
     if (cfg.album) this.id.album = cfg.album.entity || `todo.${p}_album`;
     this.script = (cfg.script || `${p}_stars`).replace(/^script\./, "");
     this.order = hatchOrder(cfg.seed || p);
+    this.sides = { animals: new Side(this, "animals"), album: new Side(this, "album") };
     this.jobs = []; this.rewards = []; this.log = []; this.animals = []; this.album = [];
     this.got = {};
     this.subs = {};
@@ -1024,7 +1264,7 @@ class Store {
     const old = this.h;
     this.h = h;
     if (this.live) this.listen();
-    for (const k of ["stars", "earned", "goal", "buddy", "garden", "theme", "sun"]) {
+    for (const k of ["stars", "earned", "goal", "buddy", "garden", "garden2", "theme", "sun"]) {
       if (!old || old.states[this.id[k]] !== h.states[this.id[k]]) return this.changed();
     }
   }
@@ -1053,6 +1293,12 @@ class Store {
     }
   }
   get missing() { return ["jobs", "rewards", "log", "animals", "stars", "earned"].map((k) => this.id[k]).filter((e) => !this.h || !this.h.states[e]); }
+  // The album, once its list and its to-do list are both here. two: it is a sanctuary as well.
+  get hasAlbum() { return !!(this.al && this.got.album && this.h.states[this.id.album]); }
+  get two() { return this.hasAlbum && this.al.alive && this.cfg.sanctuary !== false; }
+  // Which worlds can be gone into, and which of them have somebody to send to a battle.
+  get worlds() { return [this.sides.animals, ...(this.two ? [this.sides.album] : [])]; }
+  get teams() { return this.cfg.battles === false ? [] : [this.sides.animals, ...(this.hasAlbum && this.al.alive ? [this.sides.album] : [])].filter((s) => s.list.length); }
   get ready() { return !!(this.got.jobs && this.got.rewards && this.got.log && this.got.animals); }
   // The last thing heard stands while Home Assistant restarts.
   val(k) { const s = this.h && this.h.states[this.id[k]]; if (s && s.state !== "unavailable") this.kept[k] = s.state === "unknown" ? "" : s.state; return this.kept[k] || ""; }
@@ -1077,34 +1323,15 @@ class Store {
   get presents() { return this.log.filter((l) => l.state === "wrapped"); }
   get tickets() { return this.log.filter((l) => l.state === "ticket"); }
   get promised() { return this.log.reduce((n, l) => n + (l.state === "ask" ? l.stars : 0), 0); }
-  // Battles for today: a few to start with and more for each job done. They don't add up from day to day.
+  // Battles for today: a few to start with and more for each job done. They don't add up from day to day, and both
+  // worlds share them.
   get battles() {
     const t = isoDay(), c = this.cfg, did = Object.values(this.todays()).filter((l) => l.state === "done").length;
-    const used = this.animals.reduce((n, a) => n + (a.played.day === t ? a.played.n : 0), 0);
+    const used = [...this.animals, ...this.album].reduce((n, a) => n + (a.played.day === t ? a.played.n : 0), 0);
     return { used, left: Math.max(0, c.battles_free + did * c.battles_per_job - used) };
-  }
-  // A medal for each kind that has been beaten. All five make a cup, and then a new set begins.
-  get medals() {
-    const n = Object.fromEntries(Object.keys(KINDS).map((k) => [k, this.animals.reduce((s, a) => s + (a.beat[k] || 0), 0)]));
-    return { n, cups: Math.min(...Object.values(n)), wins: Object.values(n).reduce((x, y) => x + y, 0) };
-  }
-  // Who would like what today: one meal, one wash and one brush of the teeth, shared out among the animals.
-  // It is worked out from the date, so every screen agrees and nothing has to run at midnight. An animal
-  // that hatched today joins in from tomorrow, so that a new one never moves a wish that was already there.
-  get wishes() {
-    const t = isoDay(), old = this.animals.filter((a) => a.hatched < t), all = old.length ? old : this.animals.slice(0, 1);
-    const draw = all.map((a) => ({ a, k: chance(t + "/" + a.id + a.look) })).sort((x, y) => x.k - y.k);
-    return draw.length ? WISHES.map((op, i) => { const { a } = draw[i % draw.length]; return { op, a, done: a.care.day === t && a.care.did.includes(op) }; }) : [];
   }
   // The child's own jobs that are the same thing: how many there are today, and whether one is done.
   own(op) { const l = OWN[op].split(" "), j = this.jobsToday().filter((x) => l.includes(x.icon.replace(/\ufe0f/g, ""))); return { any: j.length, done: j.some((x) => x.log && x.log.state === "done") }; }
-  // Hearts from looking after them turn into things for the sanctuary, one for every so many.
-  get hearts() { return this.animals.reduce((n, a) => n + a.hearts, 0); }
-  get planted() { return this.val("garden").split(",").map((x) => x.split(":")).filter(([k, i]) => THINGS[k] && PLOTS[i]).map(([k, i]) => ({ k, i: +i })); }
-  get garden() {
-    const every = this.cfg.gift_every, had = this.planted.length, over = Math.max(0, this.hearts - had * every), full = had >= Object.keys(THINGS).length;
-    return { every, full, gifts: full || !this.h.states[this.id.garden] ? 0 : Math.floor(over / every), over };
-  }
   week() {
     const out = [];
     for (let i = 6; i >= 0; i--) {
@@ -1123,11 +1350,12 @@ class Store {
     return { n, next, left: Math.max(0, to - this.earned), part: Math.max(0, Math.min(1, (this.earned - from) / (to - from))), ready: this.earned >= to };
   }
 
-  // The next packet for the album, counted the same way. al is the album's list.
+  // The next pack for the album, counted the same way: which cards are in it, the first one's number in the album, and how
+  // many packs are waiting. al is the album's list.
   pack(al) {
-    const { first, every } = this.cfg.album, n = this.album.length + 1, to = first + (n - 1) * every, from = n === 1 ? 0 : to - every, had = new Set(this.album.map((a) => a.no));
-    const next = al.order.find((c) => !had.has(c.no)) || null, waiting = next ? Math.max(0, Math.min(al.cards.length, Math.floor((this.earned - first) / every) + 1) - this.album.length) : 0;
-    return { n, next, waiting, ready: waiting > 0, left: Math.max(0, to - this.earned), part: next ? Math.max(0, Math.min(1, (this.earned - from) / (to - from))) : 1 };
+    const { size, first, every } = this.cfg.album, opened = Math.floor(this.album.length / size), to = first + opened * every, from = opened ? to - every : 0, had = new Set(this.album.map((a) => a.no));
+    const cards = al.order.filter((c) => !had.has(c.no)).slice(0, size), waiting = cards.length ? Math.max(0, Math.min(Math.ceil(al.cards.length / size), Math.floor((this.earned - first) / every) + 1) - opened) : 0;
+    return { n: this.album.reduce((m, a) => Math.max(m, a.n), 0) + 1, cards, best: Math.max(1, ...cards.map((c) => c.r)), waiting, ready: waiting > 0, left: Math.max(0, to - this.earned), part: cards.length ? Math.max(0, Math.min(1, (this.earned - from) / (to - from))) : 1 };
   }
 
   async ask(op, data = {}) {
@@ -1230,12 +1458,21 @@ const sound = {
   squelch() { this.note(180, 0, .2, { to: 420, vol: .4 }); this.hiss(0, .22, 620, .9); this.note(420, .22, .12, { to: 200, vol: .35 }); },
   buzz() { [[330, 0], [337, 0], [372, .3], [381, .3]].forEach(([f, t]) => this.note(f, t, .36, { type: "sawtooth", vol: .2 })); },
   creak() { this.note(330, 0, .32, { to: 470, type: "sawtooth", vol: .24 }); this.note(470, .42, .34, { to: 310, type: "sawtooth", vol: .24 }); },
+  // Every card has a little tune of its own: five notes that always fit together, worked out from its number.
+  tune(no, k = 1) {
+    const scale = [523, 587, 659, 784, 880, 1047, 1175, 1319], type = ["triangle", "sine", "square"][no % 3], at = [0, .13, .26, .39 + (no % 2) * .07];
+    at.forEach((t, i) => { const f = scale[Math.floor(chance(`tune/${no}/${i}`) * scale.length)] * k; this.note(f, t, i === 3 ? .34 : .15, { type, vol: type === "square" ? .1 : .24 }); if (i === 3) this.note(f * 2, t + .02, .26, { type: "sine", vol: .08 }); });
+    this.busy(.65);
+  },
   whirl() { [0, .22, .44, .66].forEach((t, i) => this.hiss(t, .24, 700 + i * 160, .6)); this.note(300, 0, .8, { to: 620, type: "sine", vol: .12 }); },
 };
 const calm = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function move(el, frames, o) { if (!el || calm()) return null; return el.animate(frames, typeof o === "number" ? { duration: o, easing: "ease-out" } : o); }
-const hop = (el, h = 20) => move(el, [{ transform: "none" }, { transform: "scale(1.08,.9)", offset: .15 }, { transform: `translateY(-${h}px) scale(.96,1.05)`, offset: .48 }, { transform: "scale(1.06,.93)", offset: .82 }, { transform: "none" }], 460);
+// A picture in a frame hops as well, but is never squashed or stretched.
+const framed = (el) => !!el && (el.classList.contains("fram") || !!el.querySelector(".fram"));
+const hop = (el, h = 20) => move(el, framed(el) ? [{ transform: "none" }, { transform: `translateY(-${h}px) rotate(-3deg)`, offset: .45 }, { transform: "none", offset: .85 }, { transform: `translateY(-${h * .14}px)`, offset: .93 }, { transform: "none" }]
+  : [{ transform: "none" }, { transform: "scale(1.08,.9)", offset: .15 }, { transform: `translateY(-${h}px) scale(.96,1.05)`, offset: .48 }, { transform: "scale(1.06,.93)", offset: .82 }, { transform: "none" }], 460);
 const wobble = (el, d = 7) => move(el, [0, -d, d, -d * .7, d * .7, 0].map((r) => ({ transform: `rotate(${r}deg)` })), 480);
 const pop = (el) => move(el, [{ transform: "scale(.6)", opacity: 0 }, { transform: "scale(1.08)", opacity: 1, offset: .6 }, { transform: "none", opacity: 1 }], 360);
 const shake = (el) => move(el, [0, -9, 9, -6, 6, 0].map((x) => ({ transform: `translateX(${x}px)` })), 340);
@@ -1354,7 +1591,14 @@ Object.assign(sound, {
 const SOUNDS_LIKE = { "pūkeko": "pookeckaw", "tūī": "tooey", "kākāpō": "kahkahpaw", "pouākai": "poe-ahkai", ruru: "roo-roo", hoiho: "hoyhaw", kea: "keyah", tuatara: "too-a-tara",
   "kōwhai": "korfye", "pōhutukawa": "pawhootookahwah", ponga: "pongha", therizinosaurus: "therrizinosaurus",
   sanctuary: "sankchewery", live: "liv", rexy: "Rexxy", inky: "Inkky", rosie: "Rozy" };
-const aloud = (text) => text.replace(/\p{Extended_Pictographic}|\ufe0f/gu, "").replace(/\p{L}+/gu, (w) => SOUNDS_LIKE[w.toLowerCase()] || w).trim();
+// An album's list can say how its names sound. Those are put in first, as whole names.
+const NAMES = { said: new Map(), any: null };
+function learnNames(cards) {
+  for (const c of cards) if (c.say) NAMES.said.set(c.n, c.say);
+  const l = [...NAMES.said.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  NAMES.any = l.length ? new RegExp(`(^|[^\\p{L}])(${l.join("|")})(?!\\p{L})`, "gu") : null;
+}
+const aloud = (text) => (NAMES.any ? text.replace(NAMES.any, (_, before, n) => before + NAMES.said.get(n)) : text).replace(/\p{Extended_Pictographic}|\ufe0f/gu, "").replace(/\p{L}+/gu, (w) => SOUNDS_LIKE[w.toLowerCase()] || w).trim();
 
 const talk = {
   engine: "", hass: null, turn: 0, on: [], kept: new Map(),
@@ -1431,11 +1675,12 @@ const STYLE = `
   --page:#eaf6df;--card:#fff;--ink:#21382f;--soft:#587065;--edge:#cfe0c2;--line:#e6efdd;--well:#eef4e7;
   --am:#ffecb9;--am2:#e9ab26;--any:#d2effc;--any2:#3f9fce;--pm:#e4dcff;--pm2:#8d78e2;--done:#d9f3cd;--done2:#4da257;
   --go:#ffcf3f;--go2:#d79a00;--goi:#3b2a00;
-  --sky1:#8fdcf0;--sky2:#ffe9b8;--cloud:#fff;--far:#a9dca0;--mid:#7ccb76;--gr1:#5dbb63;--gr2:#3e9a50;--vol:#b06a4f;--vol2:#92503b;--leaf:#4db35c;--leaf2:#2f8d4b;--trunk:#a8743f;--trunk2:#7c5128;--rock:#9aa8ad;--tuft:#37914a;
   font-family:"Animal Stars","Baloo 2","Nunito",ui-rounded,"SF Pro Rounded",system-ui,sans-serif;font-weight:500;color:var(--ink);-webkit-tap-highlight-color:transparent}
 :host(.night){--page:#16204a;--card:#2a3668;--ink:#f4f6ff;--soft:#b9c4ea;--edge:#121a3c;--line:#3a4780;--well:#1f2a58;
   --am:#4b4364;--am2:#ffc95c;--any:#274a6d;--any2:#7fcbf0;--pm:#40397a;--pm2:#bcaeff;--done:#25574d;--done2:#8fe0a0;
-  --sky1:#1b2454;--sky2:#5a4b8c;--cloud:#7d78b8;--far:#3d4a80;--mid:#2f5f6b;--gr1:#2a6b5a;--gr2:#1e4f4a;--vol:#5b3b57;--vol2:#472c48;--leaf:#2f7d5c;--leaf2:#205f4a;--trunk:#6b4a55;--trunk2:#4c3340;--rock:#5e6a86;--tuft:#3a8a6c}
+}
+:host,.hills{--sky1:#8fdcf0;--sky2:#ffe9b8;--cloud:#fff;--far:#a9dca0;--mid:#7ccb76;--gr1:#5dbb63;--gr2:#3e9a50;--vol:#b06a4f;--vol2:#92503b;--leaf:#4db35c;--leaf2:#2f8d4b;--trunk:#a8743f;--trunk2:#7c5128;--rock:#9aa8ad;--tuft:#37914a}
+:host(.night),:host(.night) .hills{--sky1:#1b2454;--sky2:#5a4b8c;--cloud:#7d78b8;--far:#3d4a80;--mid:#2f5f6b;--gr1:#2a6b5a;--gr2:#1e4f4a;--vol:#5b3b57;--vol2:#472c48;--leaf:#2f7d5c;--leaf2:#205f4a;--trunk:#6b4a55;--trunk2:#4c3340;--rock:#5e6a86;--tuft:#3a8a6c}
 *{box-sizing:border-box}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer;text-align:left;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:4px solid #2f7fe0;outline-offset:2px}
@@ -1909,7 +2154,7 @@ dialog.arena>.body{height:100%}
 // ---------- how the sanctuary looks ----------
 const HAVEN_STYLE = `
 /* the way in */
-.play{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:10px}.play[hidden]{display:none}.play:has([hidden]){grid-template-columns:1fr}
+.play{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:10px}.play[hidden]{display:none}.play:has(>.sanc[data-k=animals][hidden]),.play:has(>.bout[hidden]){grid-template-columns:1fr}
 .sanc{position:relative;display:block;width:100%;height:106px;border-radius:24px;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2) 60%);box-shadow:0 5px 0 var(--gr2);transition:transform .08s,box-shadow .08s;isolation:isolate}
 .sanc[hidden],.zoo .sanc{display:none}.sanc:active{transform:translateY(3px);box-shadow:0 2px 0 var(--gr2)}
 .sanc .sl{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
@@ -2046,14 +2291,14 @@ const ALBUM_STYLE = `
 .atile.hot{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow:0 5px 0 #d79a00}
 .atile .waitn{position:absolute;right:-13px;top:-3px;min-width:25px;height:25px;border-radius:13px;background:#e5484d;color:#fff;font-size:16px;font-weight:700;font-style:normal;display:grid;place-items:center;padding:0 5px;transform:rotate(7deg)}
 .play .atile{grid-column:1/-1}
-/* opening a packet */
+/* opening a pack */
 .packbox{display:block;margin:20px auto 18px;width:min(230px,52vw);transform-origin:50% 60%}.packbox .pkt{display:block;width:100%;overflow:visible}
 .unpack>.names{margin-top:6px}
 .found .in{padding-bottom:2px}.found .ah em{color:#5b7265}
 .pane{height:232px;margin:0 11px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 3px var(--k);padding:10px}
 .photo{position:relative;display:block;width:100%;height:100%}.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .photo i{display:none;position:absolute;inset:0;place-content:center;justify-items:center;gap:8px;font-style:normal;color:#8fa398;text-align:center}.photo.gone i{display:grid}.photo.gone img{display:none}
-.pane .photo:not(.here):not(.gone) i{display:grid;animation:late .3s 6s both}@keyframes late{from{opacity:0}}
+.photo:has(>img[src]):not(.here):not(.gone) i{display:grid;animation:late .3s 6s both}@keyframes late{from{opacity:0}}
 .photo .np{width:46%;max-width:62px;margin:auto}.photo small{font-size:16px;font-weight:600;color:#5b7265;line-height:1.2}
 .types{display:flex;gap:6px}.types span{color:#fff;border-radius:99px;padding:3px 11px;font-size:14.5px;font-weight:600}
 .found .stats div{grid-template-columns:66px 1fr 30px}
@@ -2084,9 +2329,9 @@ button.next{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow
   .zoo:has(>.atile:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) 230px}
   .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])){grid-template-columns:420px minmax(0,1fr) 220px 176px;gap:18px}
   .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])):has(>.bout[hidden]){grid-template-columns:420px minmax(0,1fr) 220px}
-  .zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])):has(>.bout:not([hidden])){grid-template-columns:minmax(0,1fr) 220px 220px}
+  .zoo:has(>.sanc[data-k=animals][hidden]):has(>.atile:not([hidden])):has(>.bout:not([hidden])){grid-template-columns:minmax(0,1fr) 220px 220px}
   .zoo:has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(4,1fr)}.zoo:has(>.atile:not([hidden])) .shelf div button:nth-child(n+5){display:none}
-  .zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(8,1fr)}.zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])) .shelf div button:nth-child(-n+8){display:grid}
+  .zoo:has(>.sanc[data-k=animals][hidden]):has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(8,1fr)}.zoo:has(>.sanc[data-k=animals][hidden]):has(>.atile:not([hidden])) .shelf div button:nth-child(-n+8){display:grid}
   .zoo .atile:not([hidden]){display:flex}
 }
 /* All four side by side need a wide page. With Home Assistant's own menu open there isn't the room, and My animals has its button at the top as well. */
@@ -2100,6 +2345,136 @@ button.next{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow
   .atile .bar{grid-row:3;margin-right:60px}.atile small{grid-row:4;font-size:15px}
 }
 @container (min-width:1560px){.atile{min-height:140px;padding:15px 18px 14px}.atile .dt b{font-size:27px;padding-right:0}.atile .dn{left:18px;top:47px;font-size:17px}.atile .dp{width:64px;right:18px;top:22px}.atile .bar{margin-right:78px}.atile small{font-size:16px}}
+`;
+
+// ---------- how the two worlds look ----------
+const WORLDS_STYLE = `
+/* the shore has colours of its own */
+.shore{--sky1:#93d3f6;--skym:#dff1fb;--sky2:#ffe3d0;--far:#b5b3ea;--far2:#9c9ade;--mid:#8fd3ae;--gr1:#a2d86a;--gr2:#68b653;--sea1:#8be0ee;--sea2:#3fb2df;--sand1:#fbe7b5;--sand2:#eccb87;--rock:#b3a7b8;--tuft:#4fa24e}
+:host(.night) .shore{--sky1:#1b2454;--skym:#42376f;--sky2:#6a4b86;--far:#49478a;--far2:#3d3b78;--mid:#2f5f72;--gr1:#35705a;--gr2:#24544c;--sea1:#2f6d92;--sea2:#1f4c78;--sand1:#8d7c77;--sand2:#6f6065;--rock:#6a6488;--tuft:#3a8a6c}
+
+.shore .land-v,.door.shore{background:linear-gradient(var(--sky1),var(--skym) 25%,var(--sky2) 42%)}
+
+/* a picture on its stand: always whole, upright and as it came */
+.fram{position:relative;display:block}.fram>svg{width:100%;height:auto;overflow:visible}
+.fram .photo{position:absolute;left:9%;top:8%;width:82%;height:77%}.fram .rimmud{position:absolute;inset:0;width:100%;height:100%}
+.pet.card{transform:translate(-50%,-97%)}.pet.card:before{left:6%;right:6%;height:7%}
+
+/* the first choice */
+.gate-v{position:relative;height:100%;display:flex;flex-direction:column;gap:12px;padding:calc(12px + var(--st)) calc(12px + var(--sr)) calc(14px + var(--sb)) calc(12px + var(--sl));background:linear-gradient(#8fdcf0,#fff1cf);color:#21382f}
+:host(.night) .gate-v{background:linear-gradient(#16204a,#4f4384);color:#fff}
+.gate-v header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px}.gate-v .tools{position:static}.gate-v .count,.gate-v .tool{color:var(--ink)}
+.gate-v h2{order:3;flex:1 0 100%;text-align:center;font-size:30px;font-weight:700;line-height:1.05}
+.doors{flex:1;min-height:0;display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:16px}
+.door{position:relative;display:block;min-width:0;border-radius:34px;overflow:hidden;isolation:isolate;container-type:size;background:linear-gradient(var(--sky1),var(--sky2) 42%);box-shadow:0 7px 0 rgba(20,50,30,.3);transition:transform .08s,box-shadow .08s}
+.door:active{transform:translateY(4px);box-shadow:0 3px 0 rgba(20,50,30,.3)}.door:after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 7px #fffdf5;z-index:5;pointer-events:none}
+.crowd,.extra{position:absolute;inset:0;--c:min(100cqw,118cqh)}
+.crowd .sp{position:absolute;bottom:7cqh;left:50%;width:calc(var(--c)*.34);margin-left:calc(var(--c)*-.17);z-index:2}.crowd .sp1,.crowd .sp2{width:calc(var(--c)*.27);bottom:12cqh;z-index:1}.crowd .sp1{margin-left:calc(var(--c)*.175)}.crowd .sp2{margin-left:calc(var(--c)*-.455)}
+.crowd .bb{position:absolute;right:-17%;top:-38%;width:41%;aspect-ratio:1;border-radius:30%;background:#fff;display:grid;place-items:center;box-shadow:0 3px 0 rgba(20,50,30,.2)}.crowd .sp1 .bb{right:-9%}.crowd .bb svg{width:76%;height:76%}.sp:has(.fram) .bb.bb{width:35%;height:auto;right:-9%;top:-33%}.crowd .bb.ok{color:#ee4058}.crowd .bb.ok svg{width:66%;height:66%}
+.sign{position:absolute;left:50%;top:max(16px,5cqh);transform:translateX(-50%);z-index:3;background:#fffdf5;color:#21382f;border-radius:99px;padding:.32em 1.15em .42em;font-size:clamp(21px,min(6.4cqw,8.4cqh),62px);line-height:1.05;text-align:center;white-space:nowrap;box-shadow:0 .1em 0 rgba(20,50,30,.22)}
+.sign b{display:block;font-weight:700}.sign small{display:block;font-size:.5em;font-weight:600;color:#587065}
+.extra .nx{position:absolute;z-index:3;right:max(14px,4cqw);top:max(16px,5cqh);width:calc(var(--c)*.13)}.extra .gi{right:auto;left:max(14px,4cqw)}.nx svg{width:100%;height:auto;overflow:visible}
+.nx b{position:absolute;right:-24%;top:-10%;min-width:28px;height:28px;border-radius:14px;padding:0 6px;background:#e5484d;color:#fff;font-size:18px;font-weight:700;font-style:normal;display:grid;place-items:center}
+.tojobs{align-self:center;min-width:min(320px,100%);flex:none}.tojobs small{font-size:.8em;font-weight:500;opacity:.8}.tojobs .st{font-size:1.25em}
+
+/* the two doors on the page */
+.sanc.shore{background:linear-gradient(var(--sky1),var(--sky2) 60%);box-shadow:0 5px 0 var(--sea2)}.sanc.shore:active{box-shadow:0 2px 0 var(--sea2)}
+.sanc .nx{position:absolute;left:13px;bottom:8px;width:34px}.sanc:has(>.nx) .sp2,.both .sanc.sanc .sp2{display:none}
+.both .sanc .sp0{width:58px;right:15px;bottom:6px}.both .sanc.shore .sp0{width:47px;bottom:5px}.both .sanc .sp1{display:none}.both .sanc .sn{font-size:18px;left:8px;top:8px;padding:3px 11px 4px}
+.play.both{grid-template-columns:repeat(2,minmax(0,1fr))}.both .bout.bout{grid-column:1/-1;flex-direction:row;align-items:flex-end;justify-content:space-between;height:80px;padding:0 16px}
+.both .bout.bout .b0{display:block;width:78px}.both .bout.bout .b1{position:static;width:78px;margin:0 0 -3px}.both .bout.bout .bw{align-self:center}.both .bout.bout b{font-size:25px}
+.bout .b1.who{transform:none;align-self:center;font-size:46px;font-weight:700;line-height:1;opacity:.45;text-align:center}
+.zoo.both .shelf{display:none}
+
+/* what comes next, and the ways out of the land */
+.hud[hidden],.dock [hidden]{display:none}
+.due{left:calc(12px + var(--sl));top:calc(162px + var(--st));display:flex;align-items:center;gap:10px;background:var(--card);color:var(--ink);border-radius:20px;padding:6px 14px 6px 10px;min-height:62px;box-shadow:0 4px 0 rgba(20,50,30,.2)}.due:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(20,50,30,.2)}
+.due .dq{position:relative;width:34px;flex:none}.due .dq>svg{width:100%;height:auto;overflow:visible}.due .dz{display:grid;gap:5px;min-width:58px;justify-items:start}.due .dz b{font-size:19px;font-weight:700;line-height:1;display:flex;align-items:center;gap:3px;white-space:nowrap}.due .bar{width:100%;height:9px;margin:0}
+.due .waitn{position:absolute;right:-11px;top:-7px;min-width:23px;height:23px;border-radius:12px;padding:0 5px;background:#e5484d;color:#fff;font-size:15px;font-weight:700;font-style:normal;display:grid;place-items:center}
+.due.hot{background:linear-gradient(#ffe07a,#ffb62e);color:#3b2a00;box-shadow:0 4px 0 #d08c00}
+.due.first{left:50%;top:54%;transform:translate(-50%,-50%);flex-direction:column;gap:14px;padding:22px 30px 20px;border-radius:36px}.due.first .dq{width:min(36vw,20dvh)}.due.first .dz{justify-items:center;min-width:140px}.due.first .dz b{font-size:27px}
+.dock{right:calc(12px + var(--sr));bottom:calc(12px + var(--sb));display:flex;gap:8px}
+.dock button{position:relative;width:62px;height:62px;border-radius:20px;background:var(--card);color:var(--ink);box-shadow:0 4px 0 rgba(20,50,30,.2);display:grid;place-items:center;transition:transform .08s,box-shadow .08s}.dock button:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(20,50,30,.2)}
+.dock .ic{width:32px;height:32px}.dock .cup{width:40px}.dock .tofight{background:linear-gradient(#ffd75e,#ffb62e);box-shadow:0 4px 0 #d08c00}
+.dock .across{width:92px;overflow:hidden;isolation:isolate;background:linear-gradient(var(--sky1),var(--sky2) 60%)}.across .sl{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.across i{width:36px;height:36px;border-radius:50%;background:var(--card);color:var(--ink);display:grid;place-items:center;box-shadow:0 2px 0 rgba(20,50,30,.25)}.across i .ic{width:23px;height:23px}
+.placing .due,.placing .dock{display:none}
+.ask .fram{transform:translate(-6%,-6%)}.ask.ask:has(.fram) .bb{width:42%;height:42%;right:-13%;bottom:-16%}
+.land-v:has(.dock>button) .tell{bottom:calc(88px + var(--sb))}
+
+/* close up, with a picture */
+.care-v.card .big{--w:min(72cqw,72cqh);bottom:6cqh}.care-v.card.op-teeth .big{--w:min(40cqw,28cqh)}
+.card .mud{width:10.5%}.card .foam{width:11.5%}
+.bowl{position:absolute;left:50%;bottom:-10%;width:54%;margin-left:-27%;z-index:2}.dish{width:100%;height:auto;overflow:visible}
+
+/* battles, with pictures */
+.modes.which{align-self:stretch}.modes.which button{height:42px}
+.fr.card.foe .face,.fr.card.foe.flys .face{transform:none}.nap.card .act{transform:translateY(1%) rotate(7deg)}.nap.me.card .act{transform:translate(4%,1%) rotate(-7deg)}
+.fr.card>.pow{z-index:0}.card .zz{left:98%;top:-4%}.foe.card .zz{left:-14%}
+.guest .fr.card{--w:min(46cqw,60cqh);bottom:7cqh}
+.stage .fr.me.card{--w:min(47cqw,41cqh);left:2cqw}.stage .fr.foe.card{--w:min(40cqw,34cqh);right:2cqw}
+.cards .pal{padding-top:15px}
+.behind{position:absolute;inset:0;pointer-events:none}
+.ring.cards .shout{left:28%;top:33%;font-size:clamp(28px,calc(var(--u)*10),104px)}.ring.cards .shout.long{font-size:clamp(20px,calc(var(--u)*7.2),76px)}
+.pickv:has(.which) .send{max-height:64%}
+.medals.lots{flex-wrap:wrap;gap:4px;max-width:100%}.lots .md{width:26px;height:26px;box-shadow:inset 0 0 0 2px var(--edge)}.lots .md.on{box-shadow:inset 0 0 0 2px rgba(255,255,255,.65),0 2px 0 rgba(20,50,30,.25)}.lots .md .ki{width:16px;height:16px}.lots .cups{width:30px}
+@media (max-width:899px) and (max-height:900px){.found .pane{height:196px}}
+.found .ah{align-items:center}.found .ah .rzp{width:30px;flex:none}.found .ah .ph{color:#21382f;flex:none}.found .ah em{margin-left:auto}
+
+/* three to turn over */
+.three{display:grid;gap:12px;margin:14px auto 0;width:min(100%,430px)}
+.tcard{position:relative;display:block;width:100%;border-radius:24px;padding:6px;background:var(--k);color:#21382f;box-shadow:0 5px 0 rgba(0,0,0,.28)}.tcard.r3.up{box-shadow:0 0 0 4px #cfdcff,0 6px 0 rgba(0,0,0,.28)}.tcard.r4.up{box-shadow:0 0 0 5px #ffd353,0 7px 0 rgba(0,0,0,.28)}
+.tf{display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);align-items:center;gap:12px;background:#fffdf5;border-radius:19px;padding:9px 12px 9px 9px;height:min(172px,21dvh)}.tp{display:block;height:100%;min-height:0}
+.tt{display:grid;gap:7px;justify-items:start;text-align:left}.tt b{font-size:24px;font-weight:700;line-height:1.05}.tt small{font-size:16px;font-weight:600;color:#5b7265}
+.tcover{position:absolute;inset:0;border-radius:24px;display:grid;place-items:center;background:repeating-linear-gradient(125deg,rgba(255,255,255,.1) 0 14px,transparent 14px 34px),linear-gradient(150deg,var(--f),var(--f2));box-shadow:inset 0 0 0 6px rgba(255,255,255,.5)}.tcover .st{font-size:76px}
+.unpack .tray{min-height:60px}
+
+@media (max-aspect-ratio:1/1) and (max-height:760px){.care-v.card.op-teeth .big{--w:min(30cqw,19cqh);bottom:2cqh}}
+@media (max-aspect-ratio:1/1){.shore .land-v:not(.placing):not(:has(.due.first)) .tell{top:calc(231px + var(--st));bottom:auto}.ring.cards .duo .shout,.ring.cards.duo .shout{top:27%}}
+@media (min-width:640px){
+  .three{grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:18px;width:min(100%,calc(var(--n)*250px))}.tf{grid-template-columns:minmax(0,1fr);height:auto;padding:12px 10px 14px;gap:10px}.tp{height:auto;aspect-ratio:1}.tt{justify-items:center;text-align:center}.tt b{font-size:25px}.tcover .st{font-size:104px}
+  .unpack .tray.row3{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:min(620px,100%)}
+}
+@media (min-width:1100px) and (min-height:760px){dialog.packs{width:min(1160px,calc(100vw - 16px))}.packs .packbox{width:300px}.packs .say{font-size:36px}.three{gap:26px;width:min(100%,calc(var(--n)*350px))}.tf{padding:16px 14px 20px;gap:14px}.tt{gap:9px}.tt b{font-size:33px}.tt small{font-size:20px}.tt .rar{font-size:18px;padding:4px 14px}.tcover .st{font-size:140px}.packs .chip,.packs .btn{font-size:24px;min-height:70px;padding-left:28px;padding-right:28px}}
+@media (min-aspect-ratio:1/1){
+  .gate-v{gap:calc(var(--u)*1.1);padding:calc(var(--u)*1.1 + var(--st)) calc(var(--u)*1.6 + var(--sr)) calc(var(--u)*1.5 + var(--sb)) calc(var(--u)*1.6 + var(--sl))}
+  .gate-v header{display:grid;grid-template-columns:1fr auto 1fr}.gate-v h2{order:0;font-size:max(25px,calc(var(--u)*3.3))}.gate-v .count{justify-self:start}.gate-v .tools{justify-self:end}
+  .doors{grid-template-rows:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(var(--u)*1.7)}.door{border-radius:calc(var(--u)*2.6)}.door:after{box-shadow:inset 0 0 0 max(6px,calc(var(--u)*.55)) #fffdf5}
+  .tojobs{min-width:calc(var(--u)*21);min-height:max(46px,calc(var(--u)*3.7));font-size:max(18px,calc(var(--u)*1.6))}
+  .nx b{min-width:max(24px,calc(var(--u)*2));height:max(24px,calc(var(--u)*2));border-radius:99px;font-size:max(15px,calc(var(--u)*1.25))}
+  .due{top:calc(max(66px,calc(var(--u)*4.9)) + var(--st));min-height:max(50px,calc(var(--u)*4.5));border-radius:max(18px,calc(var(--u)*1.4));padding:max(5px,calc(var(--u)*.4)) max(14px,calc(var(--u)*1.2)) max(5px,calc(var(--u)*.4)) max(10px,calc(var(--u)*.9));gap:max(9px,calc(var(--u)*.8))}
+  .due .dq{width:max(30px,calc(var(--u)*2.8))}.due .dz{min-width:max(58px,calc(var(--u)*6.4))}.due .dz b{font-size:max(17px,calc(var(--u)*1.6))}.due .bar{height:max(8px,calc(var(--u)*.65))}
+  .due.first{top:54%;padding:calc(var(--u)*2) calc(var(--u)*3)}.due.first .dq{width:min(17vw,25dvh)}.due.first .dz b{font-size:max(22px,calc(var(--u)*2.2))}
+  .dock{gap:max(8px,calc(var(--u)*.8))}.dock button{width:max(56px,calc(var(--u)*4.9));height:max(56px,calc(var(--u)*4.9));border-radius:max(18px,calc(var(--u)*1.4))}.dock .ic{width:54%;height:54%}.dock .cup{width:64%}.dock .across{width:max(84px,calc(var(--u)*7.6))}.across i{width:max(32px,calc(var(--u)*2.9));height:max(32px,calc(var(--u)*2.9))}.dock .across i .ic{width:64%;height:64%}
+  .land-v:has(.dock>button) .tell{bottom:calc(max(14px,var(--u)*1) + var(--sb));max-width:calc(100% - 2*max(270px,var(--u)*24))}
+  .care-v.card .big{--w:min(38cqw,79cqh);bottom:7cqh}.care-v.card.op-teeth .big{--w:min(25cqw,52cqh)}
+  .guest .fr.card{--w:min(66cqw,50cqh);right:15cqw;bottom:16cqh}
+  .stage .fr.me.card{--w:min(26cqw,61cqh);left:16cqw}.stage .fr.foe.card{--w:min(26cqw,61cqh);right:16cqw}
+  .ring.cards .shout{left:50%;top:11.5%;font-size:clamp(30px,calc(var(--u)*6.4),140px)}.ring.cards .shout.long{font-size:clamp(26px,calc(var(--u)*5),110px)}.pickv:has(.which) .send{max-height:100%}
+  .modes.which{align-self:center}.modes.which button{height:max(38px,calc(var(--u)*2.5))}
+  .lots .md{width:max(24px,calc(var(--u)*1.75));height:max(24px,calc(var(--u)*1.75))}.lots .cups{width:max(28px,calc(var(--u)*2.1))}.lots{display:grid;grid-template-columns:repeat(9,auto);justify-content:start;justify-items:center}
+}
+@media (min-aspect-ratio:1/1) and (max-height:480px){
+  .three{width:min(100%,560px);gap:12px;margin-top:8px}.tf{padding:8px 7px 9px;gap:5px}.tp{aspect-ratio:auto;height:31vh}.tt{gap:3px}.tt b{font-size:18px}.tt small{display:none}.unpack .tray{margin-top:10px;min-height:46px}.unpack .tray .btn{min-height:44px}
+  .land-v:has(.dock>button) .tell{max-width:calc(100% - 24px);bottom:calc(6px + var(--sb));font-size:15px;padding:4px 16px}
+  .due:not(.first){left:calc(232px + var(--sl));top:calc(10px + var(--st))}.land-v:has(.dock>button) .asks{left:calc(378px + var(--sl));transform:none;gap:9px}.land-v:has(.dock>button) .ask{width:50px;height:50px}
+  .dock{flex-direction:column;top:calc(68px + var(--st));bottom:auto}.dock.dock button{width:50px;height:50px;border-radius:17px}.dock .across i{width:30px;height:30px}
+  .send .medals.lots{display:none}
+  .stage .fr.me.card{--w:min(25cqw,58cqh);left:20.5cqw}.stage .fr.foe.card{--w:min(25cqw,58cqh);right:21cqw}.cards .stage .p1{right:0;top:58px}.cards .stage .hs i{width:13px;height:13px}.cards .stage .pn small{font-size:12px}
+  .gate-v h2{font-size:22px}.care-v.card .big{--w:min(38cqw,72cqh);bottom:18cqh}.care-v.card.op-teeth .big{bottom:9cqh}
+}
+@media (min-aspect-ratio:1/1) and (max-height:480px) and (max-width:640px){.land-v:has(.dock>button) .asks{left:calc(12px + var(--sl));top:calc(70px + var(--st))}}
+/* small phones: a shorter card with its buttons two by two, and smaller frames where two people play */
+@media (max-aspect-ratio:1/1) and (max-height:760px){.found .pane{height:124px}.tray.duo{grid-template-columns:1fr 1fr;margin-top:10px}.tray.duo .btn.btn{grid-column:auto;min-height:48px;padding:6px 8px;font-size:16px}
+  .stage .fr.me.card{--w:min(45cqw,36cqh)}.stage .fr.foe.card{--w:min(38cqw,30cqh)}.duo .stage .fr.me.card{--w:min(42cqw,32cqh)}.duo .stage .fr.foe.card{--w:min(36cqw,28cqh)}}
+@media (max-width:359px){.duo .bts{display:none}}
+@media (min-aspect-ratio:1/1) and (max-height:480px){.side-by:has(.tray.duo){display:grid;grid-template-columns:auto minmax(0,250px);gap:16px;justify-content:center;align-items:start}.side-by .tray.duo{margin:0;position:sticky;top:12px;grid-template-columns:1fr}.tray.duo .btn.btn{grid-column:auto;min-height:48px;padding:6px 10px;font-size:17px}}
+@media (min-aspect-ratio:1/1) and (max-height:480px) and (max-width:700px){.duo .decks{gap:10px}.duo .deck{gap:6px}.duo .mv.mv{grid-template-columns:auto;justify-items:center;padding:4px 2px}.duo .mv>.vi,.duo .mv>.ki,.duo .mv.sp>.ki{width:24px;height:24px}.duo .pw svg{width:11px;height:11px}.tp{height:25vh}}
+@container (min-width:940px){.play.both{grid-template-columns:repeat(2,minmax(0,1fr)) 128px;max-width:none}.both .bout.bout{grid-column:auto;height:106px;flex-direction:column;align-items:center;justify-content:flex-start;padding:12px 4px 0}.both .bout.bout .b0{display:none}.both .bout.bout .b1{position:absolute;bottom:0;left:50%;margin:0 0 0 -35px;width:70px}.both .bout.bout .bw{align-self:auto}.both .bout.bout b{font-size:21px}.both .bout.bout .b1.who{bottom:6px;font-size:40px}}
+@container (min-width:1560px){
+  .zoo.zoo.both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 190px;gap:20px}.zoo.zoo.both:has(>.bout[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .zoo .sanc .nx{width:58px;left:22px;bottom:12px}.zoo.both .sanc .sp0{width:100px;right:28px;bottom:8px}.zoo.both .sanc .sp1{display:block;width:84px;right:152px;bottom:20px}.zoo.both .sanc.shore .sp0{width:80px;right:32px}.zoo.both .sanc.shore .sp1{width:66px;right:150px}.zoo.both .sanc .sn{font-size:28px;left:16px;top:14px;padding:6px 18px 8px}
+  .zoo.both .bout.bout{height:auto;padding:15px 4px 0}.zoo.both .bout.bout .b1{width:104px;margin-left:-52px}.zoo.both .bout.bout b{font-size:26px}.zoo.both .bout.bout .b1.who{font-size:64px;bottom:12px}
+}
 `;
 
 // ---------- the page ----------
@@ -2121,14 +2496,16 @@ class Page extends HTMLElement {
     cfg.battles_free = Math.max(0, int(c.battles_free, 1));
     cfg.battles_per_job = Math.max(0, int(c.battles_per_job, 1));
     cfg.gift_every = Math.min(12, Math.max(1, int(c.gift_every, 6)));
-    // An album is a setting of its own: {list: where its cards are listed, first: stars for the first packet, every: for each one after}.
-    if (c.album && c.album.list) cfg.album = { ...c.album, first: Math.max(1, int(c.album.first, 15)), every: Math.max(1, int(c.album.every, 20)) }; else delete cfg.album;
+    // An album is a setting of its own: {list: where its cards are listed, size: cards in a pack, first: stars for the first pack, every: for each one after}.
+    if (c.album && c.album.list) { const size = Math.min(5, Math.max(1, int(c.album.size, 3))); cfg.album = { ...c.album, size, first: Math.max(1, int(c.album.first, 15)), every: Math.max(1, int(c.album.every, 20 * size)) }; } else delete cfg.album;
     if (this.st) this.st.stop();
     this.cfg = cfg; talk.engine = c.voice || "";
     this.st = new Store(cfg, (k, before) => this.changed(k, before));
     this.busy = {};
     this.mine = new Set();
     this.hold = null;
+    // Whatever was open belongs to the old settings.
+    [...(this.stack || [])].reverse().forEach((d) => d.close()); this.gate = this.hv = this.arena = this.vault = this.bookOf = this.packing = null;
     this.build(); this.loadAlbum();
     if (this.h) this.st.hass = this.h;
     if (this.isConnected) this.st.start();
@@ -2139,6 +2516,8 @@ class Page extends HTMLElement {
   connectedCallback() {
     loadFont();
     if (this.st) this.st.start();
+    // A fresh visit starts with the choice between the two sanctuaries. Home Assistant can take the page out and put it back in a blink, which isn't one.
+    if (!this.left || Date.now() - this.left > 3000) { this.fresh = true; this.born = Date.now(); if (this.cfg && this.cfg.album) setTimeout(() => this.changed(), 1250); }
     this.touched = Date.now(); if (!navigator.userActivation || navigator.userActivation.hasBeenActive) sound.touched = this.touched;
     this.ticker = setInterval(() => this.idle(), 6500);
     this.fit = () => { const y = this.getBoundingClientRect().top + window.scrollY; this.style.setProperty("--full", `calc(100vh - ${Math.max(0, Math.round(y))}px)`); };
@@ -2147,7 +2526,7 @@ class Page extends HTMLElement {
     this.changed();
   }
   disconnectedCallback() {
-    clearInterval(this.ticker); document.removeEventListener("visibilitychange", this.away); sound.rest();
+    this.left = Date.now(); clearInterval(this.ticker); document.removeEventListener("visibilitychange", this.away); sound.rest();
     if (this.st) this.st.stop();
     [...(this.stack || [])].forEach((d) => d.close());
   }
@@ -2156,7 +2535,8 @@ class Page extends HTMLElement {
     this.root = this.shadowRoot || this.attachShadow({ mode: "open" });
     this.stack = [];
     const n = esc(this.cfg.child);
-    this.root.innerHTML = `<style>${STYLE}${BATTLE_STYLE}${HAVEN_STYLE}${ALBUM_STYLE}</style>
+    const doors = `<button class="sanc" data-a="into:animals" data-k="animals" hidden></button><button class="sanc shore" data-a="into:album" data-k="album" hidden></button>`;
+    this.root.innerHTML = `<style>${STYLE}${BATTLE_STYLE}${HAVEN_STYLE}${ALBUM_STYLE}${WORLDS_STYLE}</style>
     <div class="w">
       <section class="hero" aria-label="${n}'s stars">${SCENE()}${EDGE}
         <div class="crew"></div><div class="nest"></div><div class="gifts"></div>
@@ -2171,9 +2551,9 @@ class Page extends HTMLElement {
       </section>
       <div class="main" data-tab="jobs">
         <button class="goal under" data-a="goal"></button>
-        <div class="play under" hidden><button class="sanc" data-a="haven" hidden></button><button class="bout" data-a="battle" hidden></button><button class="atile" data-a="tile" hidden></button></div>
+        <div class="play under" hidden>${doors}<button class="bout" data-a="battle" hidden></button><button class="atile" data-a="tile" hidden></button></div>
         <div class="tabs" role="tablist"></div>
-        <div class="left"><div class="jobs"></div><div class="zoo"><button class="sanc" data-a="haven" hidden></button><section class="shelf"></section><button class="atile" data-a="tile" hidden></button><button class="bout" data-a="battle" hidden></button></div></div>
+        <div class="left"><div class="jobs"></div><div class="zoo">${doors}<section class="shelf"></section><button class="atile" data-a="tile" hidden></button><button class="bout" data-a="battle" hidden></button></div></div>
         <div class="side"><div class="tix"></div><section class="shop"></section><section class="week"></section></div>
       </div>
     </div><div class="fx"></div>`;
@@ -2187,7 +2567,7 @@ class Page extends HTMLElement {
       });
       this.root.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && e.target.parentNode) e.target.parentNode.classList.add("gone"); }, true);
       this.root.addEventListener("load", (e) => { if (e.target.tagName === "IMG" && e.target.parentNode) e.target.parentNode.classList.add("here"); }, true);
-      this.root.addEventListener("pointerdown", () => { this.touched = sound.touched = Date.now(); sound.ctx(); }, { passive: true });
+      this.root.addEventListener("pointerdown", () => { this.fresh = false; this.touched = sound.touched = Date.now(); sound.ctx(); }, { passive: true });
       // Enter, or Done on a screen keyboard, means "finished typing": on to the button the box belongs to.
       // The short wait is for the wall panel's own keyboard, which holds on to a box it has just typed in.
       this.root.addEventListener("keydown", (e) => {
@@ -2197,6 +2577,8 @@ class Page extends HTMLElement {
       });
     }
   }
+  // Still waiting for the album's list, or for what has been found of it.
+  get albumComing() { const st = this.st; return !!this.cfg.album && (this.al === undefined || !!(this.al && !st.got.album && st.h.states[st.id.album])); }
   $(q) { return this.root.querySelector(q); }
   put(q, html) { const el = typeof q === "string" ? this.$(q) : q; if (el && el.was !== html) { el.was = html; el.innerHTML = html; } return el; }
 
@@ -2214,8 +2596,10 @@ class Page extends HTMLElement {
     this.classList.toggle("night", st.night);
     const hr = new Date().getHours();
     this.$(".crew").classList.toggle("asleep", st.night && (hr >= 20 || hr < 6));
-    if (!st.ready) return;
+    if (!st.ready || (this.albumComing && Date.now() - this.born < 1200)) return; // an album is only a moment behind, and it decides what is on the page
     this.drawCount(); this.drawGoal(); this.drawCrew(); this.drawNest(); this.drawBubble(); this.drawJobs(); this.drawShelf(); this.drawBout(); this.drawTile(); this.drawSanc(); this.drawSide(); this.drawHaven();
+    if (this.fresh && st.two) { this.fresh = false; if (!this.top()) this.openGate(); }
+    this.drawGate();
     const n = st.waiting.length, b = this.$(".badge"); b.hidden = !n; b.textContent = n || "";
     this.put(".mute", ic(sound.off ? "mute" : "sound"));
     if (this.vault) this.drawVault();
@@ -2229,9 +2613,7 @@ class Page extends HTMLElement {
   drawCount() {
     const v = this.hold != null ? this.hold : this.st.stars;
     this.shown = v;
-    const c = this.$(".count"); c.setAttribute("aria-label", plural(v, "star"));
-    if (!c.firstChild) c.innerHTML = STAR + "<b></b>";
-    c.lastChild.textContent = v;
+    this.root.querySelectorAll(".count").forEach((c) => { c.setAttribute("aria-label", plural(v, "star")); if (!c.firstChild) c.innerHTML = STAR + "<b></b>"; c.lastChild.textContent = v; });
   }
   drawGoal() {
     const g = this.st.goal, s = this.st.stars - this.st.promised;
@@ -2266,7 +2648,7 @@ class Page extends HTMLElement {
     if (!t) {
       if (st.presents.length) t = "Look, a present for you!";
       else if (e.ready) t = st.animals.length ? "The egg is wobbling. Tap it!" : "Your first egg is ready. Tap it!";
-      else if (this.al && st.got.album && st.pack(this.al).ready) t = `There's a ${this.al.name} packet to open!`;
+      else if (st.hasAlbum && st.pack(this.al).ready) t = `There's a ${this.al.name} pack to open!`;
       else if (!st.animals.length) t = `Hello ${name}! Do some jobs to warm up this egg.`;
       else if (jobs.length && !left) t = st.waiting.some((l) => l.state === "wait") ? "All done! Now find a grown-up." : `Every job done today. Well done, ${name}!`;
       else t = `${hr < 12 ? "Good morning" : hr < 17 ? "Hello" : "Good evening"}, ${name}! ${left ? plural(left, "job") + " to go." : ""}`;
@@ -2337,11 +2719,13 @@ class Page extends HTMLElement {
   top() { return this.stack.filter((d) => d.open).pop(); } // a dialog leaves the stack a moment after it closes
   do_close() { const d = this.top(); if (d) { talk.stop(); d.close(); } }
 
+  // Where stars go: the counter that is on the screen or, in a sanctuary, the egg or the pack that they bring closer.
+  purse() { const d = this.top(); return (d && (d.querySelector(".count .st") || d.querySelector(".due .dq"))) || this.$(".count .st"); }
   // Stars fly to the counter, which counts up as they land.
   async payout(from, n) {
     const start = this.hold != null ? this.hold : this.shown || 0;
     this.hold = start;
-    const el = this.$(".count .st");
+    const el = this.purse();
     await flyStars(this.layer(), from || spot(this.$(".main")), spot(el), n, (i, k) => {
       this.hold = start + Math.round(n * (i + 1) / k); this.drawCount(); hop(el, 7);
       if (i + 1 >= k) { this.hold = null; this.changed(); wobble(this.$(".nest .egg"), 5); }
@@ -2638,6 +3022,7 @@ Object.assign(Page.prototype, {
     for (let i = 0; i < 20 && !this.st.animals.some((a) => a.n === k.n); i++) await wait(150);
     const a = this.st.animals.find((x) => x.n === k.n); if (!a) return;
     if (a.name !== k.name) await this.st.save("animals", { item: a.uid, rename: k.name });
+    if (this.hv && !this.hv.side.cardy) { this.arrive([a.uid]); this.hv.visit++; return this.note(`Hello, I'm ${k.name}! ${BY[k.id].f}`, true, BY[k.id]); }
     sound.voice(BY[k.id]); this.speak(`Hello, I'm ${k.name}! ${BY[k.id].f}`, 9000, BY[k.id]);
     const el = this.$(`.crew [data-a="hello:${CSS.escape(a.uid)}"] .an`); if (el) hop(el, 34);
   },
@@ -2696,6 +3081,7 @@ const rosette = (n) => {
   const [a, b, c] = n >= 15 ? ["#ffc93a", "#d18a00", "#fff4cf"] : n >= 5 ? ["#b6c4d1", "#8194a6", "#f5f8fb"] : ["#5b8df0", "#3a61c0", "#e6eeff"];
   return `<svg class="rz" viewBox="0 0 100 126" role="img" aria-label="${plural(n, "win")}"><path d="M36 70L20 122l16-8 11 11 12-44z" fill="${b}"/><path d="M64 70l16 52-16-8-11 11-12-44z" fill="${a}"/><path d="${FRILL}" fill="${a}"/><circle cx="50" cy="46" r="33" fill="${b}"/><circle cx="50" cy="46" r="29" fill="${c}"/><text x="50" y="${n > 99 ? 54 : 57}" text-anchor="middle" font-size="${n > 99 ? 23 : 32}" font-weight="700" fill="#21382f">${n}</text></svg>`;
 };
+const upper = (t) => t[0].toUpperCase() + t.slice(1);
 const an = (n) => (/^[AEIOU]/i.test(n) ? "an " : "a ") + n;
 
 // The plays that go with each move: when, how far towards the other one, how high, its shape,
@@ -2713,92 +3099,99 @@ const PLAYS = [
 const BUMP = [[0, 0, 0], [.18, -.06, 0, "scale(1.08,.9)"], [.42, .36, 0], [.52, .22, .08], [1, 0, 0]];
 
 Object.assign(Page.prototype, {
-  // The way in: the animal at the front, and the shadow of whoever has come to visit.
+  // Which world battles start in: the one that was visited last, if it has anybody to send.
+  teamNow(key = memo.get("world")) { const l = this.st.teams; return l.find((s) => s.key === key) || l[0]; },
+  guestOf(side) { const g = this.guests = this.guests || {}; return g[side.key] || (g[side.key] = this.visitor(side)); },
+  // The way in: the one at the front, and the shadow of whoever has come to visit. A card is never shown as a shadow.
   drawBout() {
-    const st = this.st, lead = st.buddy, on = lead && this.cfg.battles !== false, n = st.battles.left;
-    if (on && !this.guest) this.guest = this.visitor();
-    const html = on ? `<span class="b0">${pic(lead.id, lead.look, { hat: st.hat })}</span><span class="bw"><b>Battle!</b>${n ? `<span class="pips">${"<i></i>".repeat(Math.min(n, 6))}</span>` : "<small>Do a job to play</small>"}</span><span class="b1">${pic(this.guest.id, 0)}</span>` : "";
+    const st = this.st, side = this.teamNow(), on = !!side, n = st.battles.left, lead = on && (side.cardy ? side.list[side.list.length - 1] : st.buddy);
+    const html = on ? `<span class="b0">${faceOf(lead, { hat: st.hat })}</span><span class="bw"><b>Battle!</b>${n ? `<span class="pips">${"<i></i>".repeat(Math.min(n, 6))}</span>` : "<small>Do a job to play</small>"}</span><span class="b1${side.cardy ? " who" : ""}">${side.cardy ? "?" : faceOf(this.guestOf(side))}</span>` : "";
     const more = this.goes != null && n > this.goes; this.goes = n;
     this.root.querySelectorAll(".bout").forEach((e) => { e.hidden = !on; if (more) setTimeout(() => wobble(e, 3), 900); e.classList.toggle("rest", !n); e.setAttribute("aria-label", n ? `Battle, ${n} left today` : "Battle. Do a job to play"); this.put(e, html); });
   },
-  levelNow() {
-    const set = int(this.cfg.battle_level), w = this.st.medals.wins;
+  levelNow(side) {
+    const set = int(this.cfg.battle_level), w = side.medals.wins;
     return LEVELS[set ? Math.min(LEVELS.length, Math.max(1, set)) - 1 : LEVELS.filter((l) => w >= l.wins).length - 1];
   },
-  // Somebody about as good as the child's best animal, not seen lately, and more often of a kind that still has a medal to win.
-  visitor() {
-    const st = this.st, md = st.medals, best = Math.max(...st.animals.map((a) => total(BY[a.id]))), seen = memo.get("visitors").split(" "), reach = this.levelNow().reach;
-    let list = ANIMALS.filter((a) => !seen.includes(a.id) && total(a) <= best + reach); if (!list.length) list = ANIMALS;
+  // Somebody about as good as the child's best one, not seen lately, and more often of a kind that still has a medal to win.
+  // It can be any animal. A card is one that has been found, or one that is in the next two packs and is having a look.
+  visitor(side) {
+    const mine = side.list, md = side.medals, best = Math.max(...mine.map((a) => total(spOf(a)))), key = side.cardy ? "visitors2" : "visitors", seen = memo.get(key).split(" "), reach = this.levelNow(side).reach, had = new Set(mine.map((a) => a.id));
+    const pool = side.cardy ? [...(mine.length > 1 ? mine.map((a) => a.c) : []), ...this.al.order.filter((c) => !had.has(c.id)).slice(0, 2 * this.cfg.album.size)] : ANIMALS, near = pool.filter((a) => total(a) <= best + reach), list = [near.filter((a) => !seen.includes(a.id)), near, pool].find((l) => l.length);
     const w = list.map((a) => (md.n[a.t] > md.cups ? 1 : 2.5) * (a.r === 4 ? .4 : 1));
     let r = Math.random() * w.reduce((x, y) => x + y);
-    const a = list[w.findIndex((x) => (r -= x) < 0)] || list[0], names = a.names.filter((n) => !st.animals.some((x) => x.name === n));
-    memo.set("visitors", [a.id, ...seen].slice(0, 4).join(" "));
+    const a = list[w.findIndex((x) => (r -= x) < 0)] || list[0]; memo.set(key, [a.id, ...seen].slice(0, 4).join(" "));
+    if (side.cardy) return { c: a, id: a.id, look: 0, name: a.n };
+    const names = a.names.filter((n) => !mine.some((x) => x.name === n));
     return { id: a.id, look: 0, name: (names.length ? names : a.names)[Math.floor(Math.random() * (names.length || a.names.length))] };
   },
-  medalRow(md, fresh, full) {
-    return `<div class="medals" role="img" aria-label="Medals">${Object.keys(KINDS).map((k) => `<span class="md${full || md.n[k] > md.cups ? " on" : ""}${k === fresh ? " fresh" : ""}" style="--k:${KINDS[k].c[0]}">${kindIcon(k)}</span>`).join("")}<span class="cups${md.cups ? " on" : ""}">${CUP}${md.cups > 1 ? `<b>${md.cups}</b>` : ""}</span></div>`;
+  medalRow(side, md, fresh, full) {
+    const l = side.sorts;
+    return `<div class="medals${l.length > 6 ? " lots" : ""}" role="img" aria-label="Medals">${l.map((k) => `<span class="md${full || md.n[k.k] > md.cups ? " on" : ""}${k.k === fresh ? " fresh" : ""}" style="--k:${k.c[0]}" title="${esc(k.n)}">${kindIcon(k)}</span>`).join("")}<span class="cups${md.cups ? " on" : ""}">${CUP}${md.cups > 1 ? `<b>${md.cups}</b>` : ""}</span></div>`;
   },
   plate(a, i, hp, max) {
-    const s = BY[a.id];
-    return `<div class="plate p${i}"><div class="pn">${kindDot(s.t)}<span><b>${esc(a.name)}</b><small>${esc(animalName(s, a.look))}</small></span></div><div class="hs" role="img" aria-label="${plural(hp, "heart")}">${Array.from({ length: max }, (_, n) => `<i${n < hp ? "" : ` class="off"`}>${heartPic}</i>`).join("")}</div><div class="bestat">Best at ${movePic(bestMove(s))}</div></div>`;
+    const s = spOf(a);
+    return `<div class="plate p${i}"><div class="pn">${kindDot(s.kind)}<span><b>${esc(a.name)}</b><small>${esc(sortOf(a))}</small></span></div><div class="hs" role="img" aria-label="${plural(hp, "heart")}">${Array.from({ length: max }, (_, n) => `<i${n < hp ? "" : ` class="off"`}>${heartPic}</i>`).join("")}</div><div class="bestat">Best at ${movePic(bestMove(s))}</div></div>`;
   },
-  // A thought sits just above the head, and the place for a party hat says where that is.
-  fighter: (a, i) => `<div class="fr ${i ? "foe" : "me"}${BY[a.id].fly ? " flys" : ""}" style="--hx:${BY[a.id].hat[0] / 2}%;--hy:${(100 - BY[a.id].hat[1] / 1.8).toFixed(1)}%"><i class="shade"></i><div class="act"><div class="face">${pic(a.id, a.look)}</div></div><div class="think" hidden></div></div>`,
+  // A thought sits just above the head, and the place for a party hat says where that is. A picture is never turned round.
+  fighter: (a, i) => `<div class="fr ${i ? "foe" : "me"}${flies(a) ? " flys" : ""}${a.c ? " card" : ""}" style="${headAt(a)}"><i class="shade"></i><div class="act"><div class="face">${faceOf(a)}</div></div><div class="think" hidden></div></div>`,
 
-  do_battle() { sound.tap(); this.openBattle(); },
-  do_fight(uid) { [...this.stack].reverse().forEach((d) => d.close()); this.openBattle(uid); },
-  openBattle(uid) {
-    if (this.arena || !this.st.animals.length) return;
-    const g = this.arena = { two: false, foe: this.guest || this.visitor() };
-    g.d = this.dialog(`<div class="ring"></div>`, "arena", () => { g.over = true; clearTimeout(g.nudge); this.guest = g.met ? null : g.foe; this.arena = null; this.changed(); });
+  do_battle() { sound.tap(); this.openBattle(null, this.hv ? this.hv.side.key : undefined); },
+  do_fight(uid) { const h = this.hv, key = this.st.sides.album.list.some((a) => a.uid === uid) ? "album" : "animals"; this.clearTo(h && h.side.key === key ? h.d : null); this.openBattle(uid, key); },
+  openBattle(uid, key) {
+    const side = this.teamNow(key); if (this.arena || !side) return;
+    const g = this.arena = { side, two: false, foe: this.guestOf(side) };
+    g.d = this.dialog(`<div class="ring"></div>`, "arena", () => { g.over = true; clearTimeout(g.nudge); this.guests[g.side.key] = g.met ? null : g.foe; this.arena = null; this.changed(); });
     // Moves are heard as the finger goes down, so two people can press at the same moment.
     g.d.addEventListener("pointerdown", (e) => { const b = e.target.closest(".mv"); if (b && !b.disabled) this.do_move(b.dataset.a.slice(5)); });
-    if (uid && this.st.battles.left) this.do_send(uid); else this.pickView(true);
+    if (uid && this.st.battles.left) { if (g.foe.id === "c" + (side.list.find((a) => a.uid === uid) || {}).no) g.foe = this.visitor(side); this.do_send(uid); } else this.pickView(true);
   },
-  ringHtml(cls, html) { const r = this.arena.d.querySelector(".ring"); r.className = "ring " + cls; r.innerHTML = place(BY[this.arena.foe.id].t) + closeX + html; return r; },
+  ringHtml(cls, html) { const r = this.arena.d.querySelector(".ring"); r.className = `ring ${cls}${this.arena.side.cardy ? " cards" : ""}`; r.innerHTML = placeOf(this.arena.foe) + closeX + html; return r; },
 
   // ---------- choosing who goes ----------
   pickView(hello) {
-    const g = this.arena, st = this.st, f = g.foe, s = BY[f.id], k = KINDS[s.t], can = g.two || st.battles.left > 0;
-    const edge = (a) => (KINDS[BY[a.id].t].beats === s.t ? 1 : k.beats === BY[a.id].t ? -1 : 0);
-    const team = [...st.animals].sort((x, y) => edge(y) - edge(x) || y.n - x.n);
+    const g = this.arena, st = this.st, side = g.side, f = g.foe, s = spOf(f), can = g.two || st.battles.left > 0, md = side.medals, teams = st.teams, tired = side.cardy ? "Everybody is resting" : "Your animals are resting";
+    const edge = (a) => (strong(spOf(a), s) ? 1 : strong(s, spOf(a)) ? -1 : 0);
+    const team = side.list.filter((a) => !f.c || a.id !== f.id).sort((x, y) => edge(y) - edge(x) || y.n - x.n);
     const hp = heartsOf(s);
     this.ringHtml(`pickv${team.length > 6 ? " many" : ""}`, `<div class="guest">${this.plate(f, 1, hp, hp)}${this.fighter(f, 1)}<button class="btn slim" data-a="another">${ic("swap")}Somebody else</button></div>
-      <div class="send"><header><h2>${can ? "Who will you send?" : "Your animals are resting"}<button class="help in" data-a="tour:battle" aria-label="How battles work">?</button></h2>${this.medalRow(st.medals)}</header>${can ? (g.two ? `<p>The other person plays ${esc(f.name)}, the visitor.</p>` : "") : `<p>Do a job and they'll wake up for another battle.</p>`}
-        <div class="team${can ? "" : " naps"}">${team.map((a) => { const x = BY[a.id], c = KINDS[x.t].c; return `<button class="pal" data-a="send:${esc(a.uid)}" style="--k:${c[1]};--k0:${c[0]}"${can ? "" : " disabled"}>${edge(a) > 0 ? `<span class="good">${ic("thumb")}Good pick</span>` : ""}<span class="pp">${pic(a.id, a.look)}</span><b>${esc(a.name)}</b><span class="ph">${kindDot(x.t)}<i>${heartPic}</i>${heartsOf(x)}</span></button>`; }).join("")}</div>
+      <div class="send"><header><h2>${can ? "Who will you send?" : tired}<button class="help in" data-a="tour:battle" aria-label="How battles work">?</button></h2>${this.medalRow(side, md)}</header>${teams.length > 1 ? `<div class="modes which">${teams.map((x) => `<button data-a="team:${x.key}" aria-pressed="${x === side}">${esc(x.cardy ? this.al.name : "Animals")}</button>`).join("")}</div>` : ""}${can ? (g.two ? `<p>The other person plays ${esc(f.name)}, the visitor.</p>` : "") : `<p>Do a job and they'll wake up for another battle.</p>`}
+        <div class="team${can ? "" : " naps"}">${team.map((a) => { const x = spOf(a), c = x.kind.c; return `<button class="pal" data-a="send:${esc(a.uid)}" style="--k:${c[1]};--k0:${c[0]}"${can ? "" : " disabled"}>${edge(a) > 0 ? `<span class="good">${ic("thumb")}Good pick</span>` : ""}<span class="pp">${faceOf(a, { later: true })}</span><b>${esc(a.name)}</b><span class="ph">${kindDot(x.kind)}<i>${heartPic}</i>${heartsOf(x)}</span></button>`; }).join("")}</div>
         <div class="modes"><button data-a="mode:1" aria-pressed="${!g.two}">${ic("one")}On my own</button><button data-a="mode:2" aria-pressed="${g.two}">${ic("two")}With someone</button></div></div>`);
+    if (side.cardy) this.lookOut(g.d);
     if (!hello) return;
-    if (can && !g.two && !st.medals.wins && memo.get("tour/battle") !== "1") return this.do_tour("battle");
-    sound.voice(s); say(can ? `${an(s.n)[0].toUpperCase()}${an(s.n).slice(1)} wants to play. Who will you send?` : "Your animals are resting. Do a job to wake them up.");
+    if (can && !g.two && !st.teams.some((x) => x.medals.wins) && memo.get("tour/battle") !== "1") return this.do_tour("battle");
+    cry(f); say(can ? `${side.cardy ? f.name : upper(an(s.n))} wants to play. Who will you send?` : `${tired}. Do a job to wake them up.`);
     this.enter(1);
   },
+  do_team(key) { const g = this.arena; sound.tap(); if (g.side.key === key) return; this.guests[g.side.key] = g.foe; g.side = this.teamNow(key); g.foe = this.guestOf(g.side); this.pickView(true); },
   enter(i) { const el = this.act(i), w = el.offsetWidth * (i ? .8 : -.8); move(el, [{ transform: `translateX(${w}px)`, opacity: 0 }, { transform: `translateX(${w * .4}px) translateY(-12%)`, opacity: 1, offset: .4 }, { transform: "none", offset: .7 }, { transform: "translateY(-7%)", offset: .85 }, { transform: "none" }], 640); },
-  do_another() { sound.tap(); this.arena.foe = this.visitor(); this.pickView(true); },
+  do_another() { sound.tap(); this.arena.foe = this.visitor(this.arena.side); this.pickView(true); },
   do_mode(n) { sound.tap(); this.arena.two = n === "2"; this.pickView(); if (n === "2") say(`The other person plays ${this.arena.foe.name}, the visitor.`); },
 
   // ---------- the battle itself ----------
   act(i) { return this.arena.d.querySelector(`.fr.${i ? "foe" : "me"} .act`); },
   do_send(uid) {
-    const g = this.arena, a = this.st.animals.find((x) => x.uid === uid); if (!g || !a || g.step === "fight") return;
-    const mine = BY[a.id], it = BY[g.foe.id], lv = this.levelNow(), soft = memo.get("soft") === "1" ? 1 : 0;
+    const g = this.arena, a = g && g.side.list.find((x) => x.uid === uid); if (!a || g.step === "fight") return;
+    const mine = spOf(a), it = spOf(g.foe), lv = this.levelNow(g.side), soft = memo.get("soft") === "1" ? 1 : 0;
     Object.assign(g, { step: "fight", met: true, lv, who: [a, g.foe], sp: [mine, it], ready: [0, 0], pick: [null, null], last: -1, turn: 0, busy: true });
     g.max = [heartsOf(mine), g.two ? heartsOf(it) : Math.max(3, heartsOf(it) - lv.less - soft)]; g.hp = [...g.max];
     this.fightView();
   },
   deck(i) {
-    const g = this.arena, a = g.sp[i], o = g.sp[1 - i], t = TRICKS[a.id], hs = (m) => `<span class="pw">${heartPic.repeat(powerOf(a, m, o))}</span>`;
+    const g = this.arena, a = g.sp[i], o = g.sp[1 - i], t = tricksOf(a), hs = (m) => `<span class="pw">${heartPic.repeat(powerOf(a, m, o))}</span>`;
     return `<div class="deck d${i}" data-i="${i}">${MOVES.map((v, m) => `<button class="mv" data-a="move:${i}:${m}" style="--c:${v.c[0]};--c2:${v.c[1]}" aria-label="${t[m]}. ${v.n}. Beats ${MOVES[beatenMove(m)].n}" disabled>${moveIcon(m)}<span class="nm">${t[m]}</span>${hs(m)}<span class="bts">beats${movePic(beatenMove(m))}</span></button>`).join("")}
-      <button class="mv sp" data-a="move:${i}:${SPECIAL}" aria-label="${t[SPECIAL]}. Special" disabled>${kindIcon(a.t)}<span class="nm">${t[SPECIAL]}</span>${hs(SPECIAL)}<span class="pips">${"<i></i>".repeat(CHARGE)}</span></button></div>`;
+      <button class="mv sp" data-a="move:${i}:${SPECIAL}" aria-label="${t[SPECIAL]}. Special" disabled>${kindIcon(a.kind)}<span class="nm">${t[SPECIAL]}</span>${hs(SPECIAL)}<span class="pips">${"<i></i>".repeat(CHARGE)}</span></button></div>`;
   },
   async fightView() {
     const g = this.arena, [a, f] = g.who, [x, y] = g.sp;
-    this.ringHtml("fightv" + (g.two ? " duo" : ""), `<div class="glow"></div><div class="stage">${this.fighter(a, 0)}${this.fighter(f, 1)}${this.plate(a, 0, g.hp[0], g.max[0])}${this.plate(f, 1, g.hp[1], g.max[1])}<div class="shout" aria-hidden="true"></div></div>
+    this.ringHtml("fightv" + (g.two ? " duo" : ""), `<div class="glow"></div><div class="stage"><div class="behind"></div>${this.fighter(a, 0)}${this.fighter(f, 1)}${this.plate(a, 0, g.hp[0], g.max[0])}${this.plate(f, 1, g.hp[1], g.max[1])}<div class="shout" aria-hidden="true"></div></div>
       <div class="tell" role="status"></div><div class="decks">${this.deck(0)}${g.two ? this.deck(1) : ""}</div>`);
-    sound.voice(x); this.enter(0); this.enter(1);
-    const up = KINDS[x.t].beats === y.t, down = KINDS[y.t].beats === x.t;
-    const line = up ? `${KINDS[x.t].why}! An extra heart each time for ${a.name}.` : down ? `Careful of ${f.name}. ${KINDS[y.t].why}!` : `${a.name} against ${f.name}!`;
+    cry(a); this.enter(0); this.enter(1);
+    const up = strong(x, y), down = strong(y, x), why = (p, q) => p.kind.why || `${p.kind.n} is strong against ${q.kind.n}`;
+    const line = up && down ? `${why(x, y)}. An extra heart each time for both of them!` : up ? `${why(x, y)}! An extra heart each time for ${a.name}.` : down ? `Careful of ${f.name}. ${why(y, x)}!` : `${a.name} against ${f.name}!`;
     this.tell(line); if (up || down) talk.ahead(line); await wait(700); if (g.over) return;
-    sound.voice(y); const said = up || down ? say(line) : null; await wait(up || down ? 1600 : 800);
+    cry(f); const said = up || down ? say(line) : null; await wait(up || down ? 1600 : 800);
     await Promise.race([said, wait(1500)]); await this.hearOut(5500, 900);
     if (!g.over) this.nextTurn();
   },
@@ -2806,7 +3199,7 @@ Object.assign(Page.prototype, {
   async hearOut(most, left = 200) { const end = performance.now() + most, g = this.arena; while (g && !g.over && talk.ends > performance.now() + left && performance.now() < end) await wait(80); },
   tell(t, aloud) { const el = this.arena.d.querySelector(".tell"); if (!el) return; el.textContent = t; move(el, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 180); if (aloud) say(t, null, true); },
   bubble(i, html) { const b = this.arena.d.querySelector(`.fr.${i ? "foe" : "me"} .think`); b.hidden = !html; if (html) { b.innerHTML = html; pop(b); } },
-  plan(i, m) { return m === SPECIAL ? `<span class="mp spm">${kindIcon(this.arena.sp[i].t)}</span>` : movePic(m); },
+  plan(i, m) { return m === SPECIAL ? `<span class="mp spm">${kindIcon(this.arena.sp[i].kind)}</span>` : movePic(m); },
   // Puts the buttons as they should be: off while something is happening, and the special only once it is charged.
   decks(off) {
     const g = this.arena;
@@ -2844,27 +3237,30 @@ Object.assign(Page.prototype, {
 
   // One turn, acted out.
   async exchange() {
-    const g = this.arena, [m, n] = g.pick, r = clash(g.sp[0], g.sp[1], m, n), same = m === n, L = this.layer();
+    const g = this.arena, [m, n] = g.pick, r = clash(g.sp[0], g.sp[1], m, n), same = m === n, card = g.side.cardy, L = this.air();
     // If both would run out together the child's animal just hangs on, unless two people are playing.
     if (!g.two && g.hp[0] <= r.lost[0] && g.hp[1] <= r.lost[1]) r.lost[0] = g.hp[0] - 1;
     const w = r.win < 0 ? 0 : r.win, l = 1 - w, wm = g.pick[w], names = g.who.map((a) => a.name), special = wm === SPECIAL;
-    const told = r.win < 0 ? (special ? "Two specials at once!" : "Both the same. Bump!") : special ? `${names[w]} did a ${TRICKS[g.sp[w].id][SPECIAL].toLowerCase()}!` : same ? `Both the same, but ${names[w]} did it better!` : [`${names[w]} pushed right through the trick!`, `Too quick! ${names[l]} missed.`, `${names[w]} tricked ${names[l]}!`][wm];
+    const told = r.win < 0 ? (special ? "Two specials at once!" : "Both the same. Bump!") : special ? `${names[w]} did ${an(tricksOf(g.sp[w])[SPECIAL].toLowerCase())}!` : same ? `Both the same, but ${names[w]} did it better!` : [`${names[w]} pushed right through the trick!`, `Too quick! ${names[l]} missed.`, `${names[w]} tricked ${names[l]}!`][wm];
     this.decks(); this.bubble(0, this.plan(0, m)); this.bubble(1, this.plan(1, n));
     await wait(g.two ? 900 : 620); if (g.over) return;
     this.decks(true); this.bubble(0, ""); this.bubble(1, "");
     const el = [this.act(0), this.act(1)], mid = el.map((e) => { const b = e.parentNode.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height * .55 }; }), h = el[0].offsetHeight;
-    const film = (i, list) => { const v = { x: mid[1 - i].x - mid[i].x, y: mid[1 - i].y - mid[i].y }, up = el[i].offsetHeight; return list.map(([at, far, high, shape = "", o]) => ({ offset: at, transform: `translate(${(v.x * far).toFixed(1)}px,${(v.y * far - high * up).toFixed(1)}px) ${shape}`, ...(o == null ? {} : { opacity: o }), easing: "ease-in-out" })); };
+    // A picture leans where an animal squashes and stretches, hardly grows, and two of them only ever meet edge to edge.
+    const way = (a, b, size) => size / Math.max(1, Math.abs(a - b)), near = card ? Math.max(.12, 1 - Math.min(way(mid[0].x, mid[1].x, (el[0].offsetWidth + el[1].offsetWidth) / 2), way(mid[0].y, mid[1].y, (el[0].offsetHeight + el[1].offsetHeight) / 2))) / .82 : 1;
+    const film = (i, list) => { const lean = g.who[i].c ? (t) => t.replace(/scale\([\d.]+,[\d.]+\)/g, `rotate(${i ? 6 : -6}deg)`).replace(/scale\(1\.\d+\)/g, "scale(1.07)") : (t) => t, v = { x: (mid[1 - i].x - mid[i].x) * near, y: (mid[1 - i].y - mid[i].y) * near }, up = card ? Math.min(el[i].offsetHeight, (el[i].parentNode.getBoundingClientRect().top - 6) / .78) : el[i].offsetHeight; return list.map(([at, far, high, shape = "", o]) => ({ offset: at, transform: `translate(${(v.x * far).toFixed(1)}px,${(v.y * far - high * up).toFixed(1)}px) ${lean(shape)}`, ...(o == null ? {} : { opacity: o }), easing: "ease-in-out" })); };
     const p = same && !special ? { ms: 1050, hit: .42, win: BUMP, lose: BUMP } : r.win < 0 ? { ...PLAYS[SPECIAL], lose: PLAYS[SPECIAL].win } : PLAYS[wm];
     const ms = calm() ? 500 : p.ms, at = (part, f) => setTimeout(() => !g.over && f(), ms * part);
     move(el[w], film(w, p.win), { duration: ms }); move(el[l], film(l, p.lose), { duration: ms });
     const from = (i) => { const o = L.getBoundingClientRect(), b = el[i].getBoundingClientRect(); return [b.left + b.width / 2 - o.left, b.top + b.height * .55 - o.top]; }; // where it is right now
+    const puff = (i, n, reach) => burst(L, ...from(i), card ? n * 2 : n, card ? h / 280 : reach, SPARKS);
     if (special) {
-      this.glow(g.sp[w].t); sound.rumble(); at(.1, () => { this.shout(`${TRICKS[g.sp[w].id][SPECIAL]}!`, true); sound.voice(g.sp[w], .8); });
+      this.glow(g.sp[w].kind); sound.rumble(); at(.1, () => { this.shout(`${tricksOf(g.sp[w])[SPECIAL]}!`, true); cry(g.who[w], .8); });
       at(.34, () => { this.stream(w, from(w), from(l), h); if (r.win < 0) this.stream(l, from(l), from(w), h); });
     } else if (same) at(.2, () => sound.whoosh());
-    else if (wm === 0) { at(.05, () => { sound.trick(); burst(L, ...from(l), 8, .4, SPARKS); }); at(.28, () => sound.whoosh()); }
+    else if (wm === 0) { at(.05, () => { sound.trick(); puff(l, 8, .4); }); at(.28, () => sound.whoosh()); }
     else if (wm === 1) at(.16, () => sound.whoosh());
-    else { at(.1, () => sound.whoosh()); at(.2, () => { sound.trick(); burst(L, ...from(w), 12, .5, SPARKS); }); at(.52, () => burst(L, ...from(w), 8, .4, SPARKS)); }
+    else { at(.1, () => sound.whoosh()); at(.2, () => { sound.trick(); puff(w, 12, .5); }); at(.52, () => puff(w, 8, .4)); }
     at(p.hit, () => {
       if (!special) this.shout(same ? "BUMP!" : MOVES[wm].noise[Math.floor(Math.random() * 3)]);
       if (same && !special) sound.boing(); else sound.thump();
@@ -2877,13 +3273,22 @@ Object.assign(Page.prototype, {
     if (g.hp[0] <= 0 || g.hp[1] <= 0) this.finish(); else this.nextTurn();
   },
   shout(t, long) { const s = this.arena.d.querySelector(".shout"); s.textContent = t; s.classList.toggle("long", !!long); move(s, [{ transform: "translate(-50%,-50%) rotate(-7deg) scale(.3)", opacity: 0 }, { transform: "translate(-50%,-50%) rotate(-7deg) scale(1.12)", opacity: 1, offset: .16 }, { transform: "translate(-50%,-50%) rotate(-7deg) scale(1)", opacity: 1, offset: .75 }, { transform: "translate(-50%,-60%) rotate(-7deg) scale(1)", opacity: 0 }], long ? 1300 : 950); },
-  glow(k) { const e = this.arena.d.querySelector(".glow"); e.style.background = KINDS[k].c[2]; move(e, [{ opacity: 0 }, { opacity: .55, offset: .12 }, { opacity: .55, offset: .6 }, { opacity: 0 }], 1900); },
-  pow(i, [x, y], h) { if (calm()) return; const p = document.createElement("i"); p.className = "pow"; p.innerHTML = POW; p.style.cssText = `left:${x}px;top:${y}px;width:${h * .8}px`; this.layer().append(p); p.animate([{ transform: "translate(-50%,-50%) scale(.2) rotate(-20deg)", opacity: 1 }, { transform: "translate(-50%,-50%) scale(1.05)", opacity: 1, offset: .35 }, { transform: "translate(-50%,-50%) scale(1.15) rotate(8deg)", opacity: 0 }], { duration: 460, easing: "ease-out" }).onfinish = () => p.remove(); },
+  glow(k) { const e = this.arena.d.querySelector(".glow"); e.style.background = k.c[2]; move(e, [{ opacity: 0 }, { opacity: .55, offset: .12 }, { opacity: .55, offset: .6 }, { opacity: 0 }], 1900); },
+  // Where sparks and bangs are drawn: over animals, but behind cards, so that they come out from under the frame.
+  air() { return this.arena.side.cardy ? this.arena.d.querySelector(".behind") : this.layer(); },
+  // A bang where it lands. Behind a card it is bigger, and shows all round the frame.
+  pow(i, [x, y], h) {
+    if (calm()) return; const p = document.createElement("i"), fr = i >= 0 && this.arena.who[i].c && this.act(i).parentNode; p.className = "pow"; p.innerHTML = POW; p.style.cssText = fr ? "left:50%;top:46%;width:172%" : `left:${x}px;top:${y}px;width:${h * (this.arena.side.cardy ? 1.5 : .8)}px`;
+    if (fr) fr.prepend(p); else this.air().append(p);
+    p.animate([{ transform: "translate(-50%,-50%) scale(.2) rotate(-20deg)", opacity: 1 }, { transform: "translate(-50%,-50%) scale(1.05)", opacity: 1, offset: .35 }, { transform: "translate(-50%,-50%) scale(1.15) rotate(8deg)", opacity: 0 }], { duration: 460, easing: "ease-out" }).onfinish = () => p.remove();
+  },
   // A special sends a flurry of its kind across: drops, leaves, sparks, stones or gusts.
   stream(i, a, b, h) {
-    if (calm()) return; const k = this.arena.sp[i].t, L = this.layer();
+    if (calm()) return; const g = this.arena, k = g.sp[i].kind, L = this.air();
+    // Between two cards it goes from the edge of one frame to the edge of the other.
+    if (g.side.cardy) { const far = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, cut = (e) => Math.min(.42, e.offsetWidth * .56 / far), p = cut(this.act(i)), q = cut(this.act(1 - i)), v = [b[0] - a[0], b[1] - a[1]]; b = [b[0] - v[0] * q, b[1] - v[1] * q]; a = [a[0] + v[0] * p, a[1] + v[1] * p]; }
     for (let n = 0; n < 14; n++) {
-      const d = document.createElement("i"), s = h * (.12 + Math.random() * .13), q = (Math.random() - .5) * h * .7; d.className = "fleck"; d.innerHTML = kindIcon(k); d.style.cssText = `left:${a[0]}px;top:${a[1]}px;width:${s}px;color:${KINDS[k].c[n % 3 ? 0 : 1]}`; L.append(d);
+      const d = document.createElement("i"), s = h * (.12 + Math.random() * .13), q = (Math.random() - .5) * h * .7; d.className = "fleck"; d.innerHTML = kindIcon(k); d.style.cssText = `left:${a[0]}px;top:${a[1]}px;width:${s}px;color:${k.c[n % 3 ? 0 : 1]}`; L.append(d);
       d.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 0 }, { transform: `translate(calc(-50% + ${(b[0] - a[0]) * .5}px),calc(-50% + ${(b[1] - a[1]) * .5 - h * .2 + q}px)) scale(1.2) rotate(140deg)`, opacity: 1, offset: .5 }, { transform: `translate(calc(-50% + ${b[0] - a[0]}px),calc(-50% + ${b[1] - a[1] + q * .3}px)) scale(.7) rotate(300deg)`, opacity: .2 }], { duration: 560, delay: n * 34, easing: "ease-in-out", fill: "backwards" }).onfinish = () => d.remove();
     }
   },
@@ -2899,59 +3304,105 @@ Object.assign(Page.prototype, {
     g.step = "end"; this.decks(true); sound.nap();
     for (const i of out) { const f = this.act(i).parentNode; f.classList.add("nap"); if (!calm()) f.insertAdjacentHTML("beforeend", `<span class="zz"><i>z</i><i>z</i><i>z</i></span>`); }
     this.tell(w < 0 ? "Both of them need a nap!" : `${names[1 - w]} needs a nap.`);
-    const md = this.st.medals, fresh = !g.two && !w && md.n[kind] <= md.cups ? kind : "", cup = fresh && Object.keys(KINDS).every((k) => k === kind || md.n[k] > md.cups), wins = me.wins + (w ? 0 : 1);
+    const side = g.side, md = side.medals, fresh = !g.two && !w && md.n[kind] <= md.cups ? kind : "", cup = fresh && side.sorts.every((k) => k.k === kind || md.n[k.k] > md.cups), wins = me.wins + (w ? 0 : 1);
     let left = this.st.battles.left;
     if (!g.two) {
       left = Math.max(0, left - 1); memo.set("soft", w ? "1" : "");
-      this.st.ask("battle", { id: me.uid, approve: !w, note: kind }).then((r) => { if (!r.ok) this.toast(r.message); });
+      side.ask("battle", { id: me.uid, approve: !w, note: kind }).then((r) => { if (!r.ok) this.toast(r.message); });
     }
-    const line = g.two ? (w < 0 ? "Nobody won that one. Again?" : "What a battle!") : w ? `${me.name} needs a nap. Look which move beats which:` : cup ? "All five medals. You won the cup!" : fresh ? `You won the ${KINDS[kind].n.toLowerCase()} medal!` : `That's ${plural(wins, "win")} for ${me.name}.`;
+    const line = g.two ? (w < 0 ? "Nobody won that one. Again?" : "What a battle!") : w ? `${me.name} needs a nap. Look which move beats which:` : cup ? `All ${side.sorts.length} medals. You won the cup!` : fresh ? `You won the ${g.sp[1].kind.n.toLowerCase()} medal!` : `That's ${plural(wins, "win")} for ${me.name}.`;
     const title = w < 0 ? "It's a draw!" : w && !g.two ? "Good try!" : `${names[w]} won!`; talk.ahead(`${title} ${line}`);
     await wait(900); await this.hearOut(2000); if (g.over) return;
-    if (w >= 0) { const d = this.act(w); for (let i = 0; i < 3; i++) setTimeout(() => !g.over && hop(d, d.offsetHeight * .18), i * 480); sound.voice(g.sp[w]); }
+    if (w >= 0) { const d = this.act(w); for (let i = 0; i < 3; i++) setTimeout(() => !g.over && hop(d, d.offsetHeight * .18), i * 480); cry(g.who[w]); }
     if (g.two ? w >= 0 : !w) { (cup ? sound.rare : sound.tada).call(sound); this.party(!!cup || g.two); }
     if (cup) md.cups++;
     const n = { ...md.n, [kind]: md.n[kind] + (w ? 0 : 1) };
-    g.d.querySelector(".decks").innerHTML = `<div class="result">${g.two || w ? "" : `<div class="rzw">${cup ? CUP : rosette(wins)}</div>`}<div class="rtx"><h2>${esc(title)}</h2><p>${esc(line)}</p>${g.two ? "" : w ? RING : this.medalRow({ ...md, n }, fresh, cup)}</div>
+    g.d.querySelector(".decks").innerHTML = `<div class="result">${g.two || w ? "" : `<div class="rzw">${cup ? CUP : rosette(wins)}</div>`}<div class="rtx"><h2>${esc(title)}</h2><p>${esc(line)}</p>${g.two ? "" : w ? RING : this.medalRow(side, { ...md, n }, fresh, cup)}</div>
       <div class="btns">${g.two || left ? `<button class="btn go" data-a="rematch">${ic("swap")}Play again</button><button class="btn" data-a="close">Finish</button>` : `<p>That's all for today. Do a job for another one!</p><button class="btn go" data-a="close">Finish</button>`}</div></div>`;
     g.d.querySelector(".ring").classList.add("ended");
     move(g.d.querySelector(".result"), [{ transform: "translateY(40px)", opacity: 0 }, { transform: "none", opacity: 1 }], 260);
     pop(g.d.querySelector(".rzw")); if (fresh) setTimeout(() => !g.over && pop(g.d.querySelector(".md.fresh")), 500);
     this.tell(""); say(`${title} ${line}`, null, true);
   },
-  do_rematch() { sound.tap(); const g = this.arena; g.step = "pick"; g.foe = this.visitor(); this.pickView(true); },
+  do_rematch() { sound.tap(); const g = this.arena; g.step = "pick"; g.foe = this.visitor(g.side); this.pickView(true); },
+});
+
+// ---------- the first choice ----------
+// With an album there are two sanctuaries, and the page opens on two big doors, one to each. Whatever is waiting
+// behind a door can be seen on it. Without an album there is nothing to choose, and the page opens as it always did.
+const HILLS = `<svg class="sl" viewBox="0 0 500 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 76C70 40 150 44 230 72 310 36 420 40 500 66v80H0z" fill="var(--far)"/><path d="M0 92C130 70 260 86 500 82v60H0z" fill="var(--gr1)"/><ellipse cx="250" cy="122" rx="66" ry="14" fill="#58bfe6"/>${tree(44, 100, .5, "leaf2")}${tree(296, 96, .42)}</svg>`;
+const BAY = `<svg class="sl" viewBox="0 0 500 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M210 74l52-40q8-7 16 0l34 26 34-30q8-7 16 0l60 48z" fill="var(--far)"/><path d="M0 62h330v60H0z" fill="var(--sea1)"/><path d="M0 62h330v5H0z" fill="#fff" opacity=".5"/><path d="M40 80q8-5 16 0t16 0M150 76q8-5 16 0t16 0M96 94q8-5 16 0t16 0" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".6"/><path d="M0 108C70 98 150 108 230 84 330 58 420 66 500 70v76H0z" fill="var(--sand1)"/><path d="M190 146C220 104 300 78 400 80c40 0 74 0 100 4v62z" fill="var(--gr1)"/>${tree(330, 92, .4, "leaf2")}${tree(462, 96, .5)}</svg>`;
+const MINI = { animals: HILLS, album: BAY };
+
+Object.assign(Page.prototype, {
+  // Who is on a door: first those that would like something, then the newest.
+  atDoor(s, n = 3) { const w = s.wishes, todo = w.filter((x) => !x.done), lead = s.cardy ? null : this.st.buddy; return { w, todo, who: [...new Set([...todo, ...w].map((x) => x.a).concat(lead || [], [...s.list].reverse()))].slice(0, n) }; },
+  folkHtml(s, o) {
+    const { w, todo, who } = this.atDoor(s), hat = this.st.hat;
+    return who.map((a, i) => { const x = todo.find((y) => y.a === a); return `<span class="sp sp${i}">${faceOf(a, { hat, ...o })}${x ? `<i class="bb">${wishPic(x.op, a)}</i>` : w.length && !todo.length && !i ? `<i class="bb ok">${heartPic}</i>` : ""}</span>`; }).join("");
+  },
+  // The doors on the page itself: a little view of each land, with somebody who would like something.
+  drawSanc() {
+    const st = this.st, two = st.two, on = { animals: this.cfg.sanctuary !== false && (two || st.animals.length > 0), album: two };
+    this.root.querySelectorAll(".zoo,.play").forEach((e) => e.classList.toggle("both", two));
+    this.root.querySelectorAll(".sanc").forEach((e) => {
+      const k = e.dataset.k, s = st.sides[k]; e.hidden = !on[k]; if (!on[k]) return void this.put(e, "");
+      const left = s.wishes.filter((x) => !x.done).length, name = !two ? "Sanctuary" : s.cardy ? this.al.name : "Animals", nx = two && s.next;
+      e.setAttribute("aria-label", `${name}. ${!s.list.length ? "Nobody is here yet" : left ? "Someone would like something" : "Everyone is happy"}${s.gifts.n ? ", and a present is waiting" : ""}${nx && nx.ready ? `, and ${an(nx.word)} is ready to open` : ""}`);
+      this.put(e, `${MINI[k]}<span class="sn">${esc(name)}</span>${this.folkHtml(s, { later: true })}${nx && nx.ready ? `<i class="nx">${nx.pic}</i>` : ""}`);
+    });
+    const p = this.$(".play"); p.hidden = ![...p.children].some((e) => !e.hidden);
+    if (two) this.lookOut(this.$(".w"));
+  },
+
+  openGate() {
+    if (this.gate || !this.st.two) return;
+    const g = this.gate = this.dialog(`<div class="gate-v"><header><button class="count" data-a="count"></button><h2>Where shall we go?</h2><div class="tools"><button class="tool mute" data-a="mute" aria-label="Sound on or off"></button>${this.cfg.home ? `<button class="tool" data-a="home" aria-label="Back to the house">${ic("home")}</button>` : ""}</div></header>
+      <div class="doors">${this.st.worlds.map((s) => `<button class="door ${s.cls}" data-a="into:${s.key}">${s.land()}<span class="crowd"></span><span class="sign"></span><span class="extra"></span></button>`).join("")}</div><button class="btn go tojobs" data-a="close"></button></div>`, "arena gate", () => { if (this.gate === g) this.gate = null; this.changed(); });
+    this.drawCount(); this.drawGate(); say("Where shall we go?");
+    this.gate.querySelectorAll(".door").forEach((e, i) => move(e, [{ transform: "translateY(60px) scale(.94)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, delay: i * 110, easing: "cubic-bezier(.2,1.3,.4,1)", fill: "backwards" }));
+  },
+  drawGate() {
+    const d = this.gate, st = this.st; if (!d) return; if (!st.two) return d.close();
+    for (const s of st.worlds) {
+      const el = d.querySelector(`[data-a="into:${s.key}"]`), nx = s.next, g = s.gifts.n;
+      this.put(el.querySelector(".crowd"), this.folkHtml(s)); this.put(el.querySelector(".sign"), `<b>${esc(s.title)}</b><small>${s.found} of ${s.all}</small>`);
+      this.put(el.querySelector(".extra"), `${nx.ready ? `<i class="nx">${nx.pic}${nx.waiting > 1 ? `<b>${nx.waiting}</b>` : ""}</i>` : ""}${g ? `<i class="nx gi">${GIFT}</i>` : ""}`);
+      el.setAttribute("aria-label", `${s.title}, ${s.found} of ${s.all}${nx.ready ? `. ${plural(nx.waiting, nx.word)} to open` : ""}${g ? ". A present is waiting" : ""}`);
+    }
+    const jobs = st.jobsToday(), left = jobs.filter((j) => !j.log).length;
+    this.put(d.querySelector(".tojobs"), `${STAR}<span>My jobs</span><small>${!jobs.length ? "and rewards" : left ? `${left} to go` : "all done!"}</small>`);
+    this.put(d.querySelector(".mute"), ic(sound.off ? "mute" : "sound"));
+  },
+  // Into one of them, from a door or from the other one. The new view comes in on top before the old one goes.
+  do_into(k) {
+    const h = this.hv, g = this.gate; sound.tap();
+    if (h && h.side.key === k) return g && g.close();
+    if (h) { h.over = true; this.hv = null; }
+    this.openHaven(null, k); setTimeout(() => { if (h && h.d.open) h.d.close(); if (g && g.open) g.close(); }, 260);
+  },
 });
 
 // ---------- the sanctuary: on the screen ----------
 const at = (x, y, w, z) => `left:${(x / 19.2).toFixed(2)}%;top:${(y / 10.8).toFixed(2)}%;width:${(w / 19.2).toFixed(2)}%;z-index:${z == null ? Math.round(y) : z}`;
-const wishPic = (op, id) => (op === "feed" ? foodPic(CARE[id].eats) : tool(TOOLS[op].art));
-const wishWord = (op, id) => ({ feed: FOODS[CARE[id].eats].n, wash: "a wash", teeth: BIRDY.includes(CARE[id].smile) ? "a beak polish" : "clean teeth" })[op];
-const BIRDY = ["beak", "thin"];
-const patch = ([x, y]) => MUD.replace("<svg ", `<svg x="${x - 13}" y="${y - 13}" width="26" height="26" `);
-const muddy = (id, svg) => svg.replace(/<\/svg>$/, places(CARE[id].mud).map(patch).join("") + "</svg>");
 // Awake at night, like the real ones.
 const NIGHT_OWLS = ["ruru", "kiwi", "kakapo", "tuatara", "weta", "tuna"];
 const three = (l) => l.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 
 Object.assign(Page.prototype, {
-  // The way in: a little view of the land with the animals that would like something.
-  drawSanc() {
-    const st = this.st, on = st.animals.length > 0 && this.cfg.sanctuary !== false, w = on ? st.wishes : [], left = w.filter((x) => !x.done), g = on ? st.garden : {};
-    const who = [...new Set([...left, ...w].map((x) => x.a))].slice(0, 3); for (const a of st.animals) if (on && who.length < 3 && !who.includes(a)) who.push(a);
-    const html = on ? `<svg class="sl" viewBox="0 0 500 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 76C70 40 150 44 230 72 310 36 420 40 500 66v80H0z" fill="var(--far)"/><path d="M0 92C130 70 260 86 500 82v60H0z" fill="var(--gr1)"/><ellipse cx="250" cy="122" rx="66" ry="14" fill="#58bfe6"/>${tree(44, 100, .5, "leaf2")}${tree(296, 96, .42)}</svg>
-      <span class="sn">Sanctuary</span>${who.map((a, i) => { const x = left.find((y) => y.a === a); return `<span class="sp sp${i}">${pic(a.id, a.look, { hat: st.hat })}${x ? `<i class="bb">${wishPic(x.op, a.id)}</i>` : w.length && !left.length && !i ? `<i class="bb ok">${heartPic}</i>` : ""}</span>`; }).join("")}` : "";
-    this.root.querySelectorAll(".sanc").forEach((e) => { e.hidden = !on; e.setAttribute("aria-label", `Sanctuary. ${left.length ? "Someone would like something" : "Everyone is happy"}${g.gifts ? ", and a present is waiting" : ""}`); this.put(e, html); });
-    const p = this.$(".play"); p.hidden = ![...p.children].some((e) => !e.hidden);
+  // Closes whatever is on top of one of the big views, or everything if it isn't open.
+  clearTo(d) { const i = d ? this.stack.indexOf(d) : -1; this.stack.slice(i + 1).reverse().forEach((x) => x.close()); },
+  do_care(uid) {
+    const h = this.hv, key = this.st.sides.album.list.some((a) => a.uid === uid) ? "album" : "animals"; sound.tap();
+    if (h && h.side.key === key) { this.clearTo(h.d); return this.careView(uid); }
+    this.clearTo(); if (h) this.hv = null; this.openHaven(uid, key);
   },
-
-  do_haven() { sound.tap(); this.openHaven(); },
-  do_care(uid) { [...this.stack].reverse().forEach((d) => d.close()); this.openHaven(uid); },
-  openHaven(uid) {
-    if (this.hv || !this.st.animals.length) return;
-    const h = this.hv = {};
-    h.d = this.dialog(`<div class="hv"></div>`, "arena haven", () => { h.over = true; clearInterval(h.drops); this.hv = null; this.changed(); });
+  openHaven(uid, key = "animals") {
+    const side = this.st.sides[key]; if (this.hv || (!this.st.two && !side.list.length)) return;
+    const h = this.hv = { side }; memo.set("world", key);
+    h.d = this.dialog(`<div class="hv"></div>`, `arena haven ${side.cls}`, () => { h.over = true; clearInterval(h.drops); if (this.hv === h) this.hv = null; this.changed(); });
     h.el = h.d.querySelector(".hv");
-    for (const [ev, f] of [["pointerdown", "grab"], ["pointermove", "drag"], ["pointerup", "drop"], ["pointercancel", "drop"]]) h.d.addEventListener(ev, (e) => this[f](e));
+    for (const [ev, f] of [["pointerdown", "grab"], ["pointermove", "drag"], ["pointerup", "drop"], ["pointercancel", "drop"]]) h.d.addEventListener(ev, (e) => { if (this.hv === h) this[f](e); });
     if (uid) this.careView(uid); else this.landView(true);
   },
 
@@ -2961,22 +3412,26 @@ Object.assign(Page.prototype, {
 
   // ---------- the land ----------
   landView(hello) {
-    const h = this.hv, st = this.st, sideways = h.pet ? homeOf(h.pet)[0] : null;
-    this.visit(); Object.assign(h, { view: "land", pet: null, op: null, tool: null, held: null, marks: [], busy: false });
+    const h = this.hv, st = this.st, side = h.side, other = st.worlds.find((s) => s !== side);
+    this.visit(); Object.assign(h, { view: "land", op: null, tool: null, held: null, marks: [], busy: false });
     h.el.className = "hv land-v";
-    h.el.innerHTML = `<div class="pan"><div class="world">${LAND()}<div class="yard"></div><div class="wants"></div></div></div>
-      <button class="hud meter" data-a="gift"></button><div class="hud asks"></div><button class="hud help" data-a="tour:care" aria-label="How to look after them">?</button>${closeX}<div class="tell" role="status"></div>`;
+    h.el.innerHTML = `<div class="pan"><div class="world">${side.land()}<div class="yard"></div><div class="folk"></div><div class="wants"></div></div></div>
+      <button class="hud meter" data-a="gift"></button><div class="hud asks"></div><button class="hud help" data-a="tour:${side.tour}" aria-label="How to look after them">?</button>${closeX}
+      <button class="hud due" data-a="due" hidden></button><div class="hud dock">${other ? `<button data-a="shelf" aria-label="${esc(side.title)}">${ic("book")}</button>${this.cfg.battles === false ? "" : `<button data-a="battle" class="tofight" aria-label="Battle">${CUP}</button>`}<button data-a="into:${other.key}" class="across ${other.cls}" aria-label="Go to ${esc(other.title)}">${MINI[other.key]}<i>${ic("swap")}</i></button>` : ""}</div><div class="tell" role="status"></div>`;
     this.drawHaven();
-    const pan = h.el.querySelector(".pan"), first = st.wishes.find((w) => !w.done), x = sideways != null ? sideways : first ? homeOf(first.a)[0] : 960;
-    pan.scrollLeft = pan.scrollWidth * x / 1920 - pan.clientWidth / 2;
+    const first = side.wishes.find((w) => !w.done); this.lookAt(h.pet || (first && first.a)); h.pet = null;
     if (!hello) return;
-    if (!st.hearts && memo.get("tour/care") !== "1") return this.do_tour("care");
+    if (st.two && (!side.list.length || side.next.ready)) return this.greet();
+    if (!side.hearts && memo.get("tour/" + side.tour) !== "1") return this.do_tour(side.tour);
     this.greet();
   },
+  // Slides the land along to somebody, on a screen too narrow for all of it.
+  lookAt(a) { const h = this.hv, pan = h.el.querySelector(".pan"), o = a && h.side.out.find((x) => x[0].uid === a.uid); if (pan) pan.scrollLeft = pan.scrollWidth * (o ? o[1][0] : 960) / 1920 - pan.clientWidth / 2; },
   greet() {
-    const st = this.st, left = st.wishes.filter((w) => !w.done).length, many = new Set(st.wishes.filter((w) => !w.done).map((w) => w.a)).size;
-    const t = st.garden.gifts ? "There's a present for the sanctuary. Tap it!" : !left ? "Everyone is happy today." : many > 1 ? `${["", "", "Two", "Three"][many]} animals would like something.` : `${st.wishes.find((w) => !w.done).a.name} would like something.`;
-    this.note(t, true); this.hv.el.querySelectorAll(".want").forEach((e, i) => setTimeout(() => pop(e.firstElementChild), 250 + i * 160));
+    const s = this.hv.side, todo = s.wishes.filter((w) => !w.done), many = new Set(todo.map((w) => w.a)).size, nx = this.st.two ? s.next : {}, pk = s.cardy ? esc(this.al.name) + " pack" : "egg";
+    const t = s.gifts.n ? "There's a present for the sanctuary. Tap it!" : nx.ready ? (s.list.length ? `There's a new ${pk} to open. Tap it!` : `Your first ${pk} is ready. Tap it!`) : !s.list.length ? `Do some jobs. ${plural(nx.left, "more star")} for your first ${pk}!`
+      : !todo.length ? "Everyone is happy today." : many > 1 ? `${["", "", "Two", "Three"][many]}${s.cardy ? "" : " animals"} would like something.` : `${todo[0].a.name} would like something.`;
+    this.note(t, true); this.hv.el.querySelectorAll(".want").forEach((e, i) => setTimeout(() => pop(e.firstElementChild), 250 + i * 160)); if (nx.ready) setTimeout(() => this.hv && wobble(this.hv.el.querySelector(".due .dq"), 9), 500);
   },
   // A line at the bottom, said out loud as well if it matters.
   note(t, aloud, who) {
@@ -2986,33 +3441,53 @@ Object.assign(Page.prototype, {
     if (h.view === "land" && !h.placing) h.gone = setTimeout(() => el.classList.add("gone"), 8000); // so that it hides nobody for long
   },
   drawHaven() {
-    const h = this.hv, st = this.st; if (!h) return;
-    if (h.view === "care" && h.pet && !st.animals.some((a) => a.uid === h.pet.uid)) { this.toast("That animal has gone."); this.landView(); }
+    const h = this.hv, st = this.st; if (!h) return; const side = h.side;
+    if (side.cardy && !st.two) return h.d.close();
+    if (h.view === "care" && h.pet && !side.list.some((a) => a.uid === h.pet.uid)) { this.toast(`${h.pet.name} has gone.`); this.landView(); }
     if (h.view !== "land") return;
-    const t = isoDay(), hr = new Date().getHours(), late = st.night && (hr >= 20 || hr < 6), wishes = st.wishes, todo = wishes.filter((w) => !w.done), g = st.garden, had = st.planted;
-    this.put(h.el.querySelector(".yard"), had.map(({ k, i }) => { const [x, y, w] = PLOTS[i]; return `<button class="thing t-${k}" data-a="thing:${k}" style="${at(x, y, w * 1.12, y - 40)}" aria-label="${THINGS[k].n}">${thingPic(k)}</button>`; }).join("")
-      + st.animals.map((a) => { const s = BY[a.id], [x, y, w] = homeOf(a), dirty = todo.some((q) => q.a === a && q.op === "wash"), p = pic(a.id, a.look, { hat: st.hat }); return `<button class="pet${s.fly ? " air" : ["plesio", "tuna"].includes(a.id) ? " wet" : ""}${late && !NIGHT_OWLS.includes(a.id) ? " zzz" : ""}" data-a="pet:${esc(a.uid)}" style="${at(x, y, w)}" aria-label="${esc(a.name)}">${dirty ? muddy(a.id, p) : p}</button>`; }).join(""));
+    const hr = new Date().getHours(), late = st.night && (hr >= 20 || hr < 6), wishes = side.wishes, todo = wishes.filter((w) => !w.done), g = side.gifts, had = side.planted, out = side.out, home = new Map(out.map(([a, p]) => [a, p]));
+    this.put(h.el.querySelector(".yard"), had.map(({ k, i }) => { const [x, y, w] = side.plots[i]; return `<button class="thing t-${k}" data-a="thing:${k}" style="${at(x, y, w * 1.12, y - 40)}" aria-label="${THINGS[k].n}">${thingPic(k)}</button>`; }).join(""));
+    this.put(h.el.querySelector(".folk"), out.map(([a, [x, y, w]]) => { const dirty = todo.some((q) => q.a === a && q.op === "wash"), p = faceOf(a, { hat: st.hat, later: true }); return `<button class="pet${flies(a) ? " air" : ["plesio", "tuna"].includes(a.id) ? " wet" : ""}${a.c ? " card" : late && !NIGHT_OWLS.includes(a.id) ? " zzz" : ""}" data-a="pet:${esc(a.uid)}" style="${at(x, y, w)}" aria-label="${esc(a.name)}">${dirty ? muddy(a, p) : p}</button>`; }).join(""));
     const n = {};
-    this.put(h.el.querySelector(".wants"), todo.map((q) => { const s = BY[q.a.id], [x, y, w] = homeOf(q.a), i = n[q.a.uid] = (n[q.a.uid] || 0) + 1; return `<button class="want" data-a="wish:${q.op}:${esc(q.a.uid)}" style="left:${((x + (s.hat[0] / 200 - .5) * w + (i - 1) * 112 + 14) / 19.2).toFixed(2)}%;top:${((y - (172 - s.hat[1]) * w / 200 + 2) / 10.8).toFixed(2)}%" aria-label="${esc(q.a.name)} would like ${wishWord(q.op, q.a.id)}">${wishPic(q.op, q.a.id)}</button>`; }).join("")
-      + (h.placing ? PLOTS.map(([x, y, w], i) => (had.some((p) => p.i === i) ? "" : `<button class="plot" data-a="plot:${i}" style="${at(x, y, w * .8, 2050)}" aria-label="Put it here"><i></i></button>`)).join("") : ""));
+    this.put(h.el.querySelector(".wants"), todo.map((q) => { const [x, y, w] = home.get(q.a), [dx, dy] = headOf(q.a), i = n[q.a.uid] = (n[q.a.uid] || 0) + 1, next = x + dx * w > 1580 ? -112 : 112; return `<button class="want" data-a="wish:${q.op}:${esc(q.a.uid)}" style="left:${((x + dx * w + (i - 1) * next + 14) / 19.2).toFixed(2)}%;top:${((y - dy * w + 2) / 10.8).toFixed(2)}%" aria-label="${esc(q.a.name)} would like ${wishWord(q.op, q.a)}">${wishPic(q.op, q.a)}</button>`; }).join("")
+      + (h.placing ? side.plots.map(([x, y, w], i) => (had.some((p) => p.i === i) ? "" : `<button class="plot" data-a="plot:${i}" style="${at(x, y, w * .8, 2050)}" aria-label="Put it here"><i></i></button>`)).join("") : ""));
     h.el.classList.toggle("placing", !!h.placing);
-    this.put(h.el.querySelector(".asks"), h.placing ? "" : wishes.map((q) => `<button class="ask${q.done ? " ok" : ""}" data-a="${q.done ? "pet" : `wish:${q.op}`}:${esc(q.a.uid)}" aria-label="${esc(q.a.name)}${q.done ? " is happy" : ` would like ${wishWord(q.op, q.a.id)}`}">${pic(q.a.id, q.a.look)}<i class="bb">${q.done ? heartPic : wishPic(q.op, q.a.id)}</i></button>`).join(""));
-    const m = h.el.querySelector(".meter"), shown = h.wait ? Math.max(0, g.over - h.wait) : g.over, full = !g.full && shown >= g.every && g.gifts > 0;
-    m.classList.toggle("full", full); m.setAttribute("aria-label", full ? "A present for the sanctuary" : g.full ? plural(st.hearts, "heart") : `${plural(Math.max(0, g.every - shown), "more heart")} for a present`);
-    this.put(m, g.full ? `<span class="mh"><i>${heartPic}</i></span><b>${st.hearts}</b>` : `<span class="mh">${Array.from({ length: g.every }, (_, i) => `<i class="${i < shown ? "on" : "off"}">${heartPic}</i>`).join("")}</span>${GIFT}`);
+    this.put(h.el.querySelector(".asks"), h.placing ? "" : wishes.map((q) => `<button class="ask${q.done ? " ok" : ""}" data-a="${q.done ? "pet" : `wish:${q.op}`}:${esc(q.a.uid)}" aria-label="${esc(q.a.name)}${q.done ? " is happy" : ` would like ${wishWord(q.op, q.a)}`}">${faceOf(q.a)}<i class="bb">${q.done ? heartPic : wishPic(q.op, q.a)}</i></button>`).join(""));
+    const m = h.el.querySelector(".meter"), shown = h.wait ? Math.max(0, g.over - h.wait) : g.over, full = !g.full && shown >= g.every && g.n > 0; m.hidden = h.el.querySelector(".help").hidden = !side.list.length;
+    m.classList.toggle("full", full); m.setAttribute("aria-label", full ? "A present for the sanctuary" : g.full ? plural(side.hearts, "heart") : `${plural(Math.max(0, g.every - shown), "more heart")} for a present`);
+    this.put(m, g.full ? `<span class="mh"><i>${heartPic}</i></span><b>${side.hearts}</b>` : `<span class="mh">${Array.from({ length: g.every }, (_, i) => `<i class="${i < shown ? "on" : "off"}">${heartPic}</i>`).join("")}</span>${GIFT}`);
+    this.drawDue(); if (side.cardy) this.lookOut(h.d);
+  },
+  // What comes next, an egg or a pack, and how far off it is.
+  drawDue() {
+    const h = this.hv, d = h.el.querySelector(".due"), nx = h.side.next; d.hidden = !this.st.two || !!nx.over; const f = h.el.querySelector(".tofight"); if (f) f.hidden = !h.side.list.length; if (d.hidden) return;
+    d.classList.toggle("hot", nx.ready); d.classList.toggle("first", !h.side.list.length); d.setAttribute("aria-label", nx.ready ? `${plural(nx.waiting, nx.word)} to open` : `${plural(nx.left, "more star")} for the next ${nx.word}`);
+    this.put(d, `<span class="dq">${nx.pic}${nx.waiting > 1 ? `<i class="waitn">${nx.waiting}</i>` : ""}</span><span class="dz">${nx.ready ? "<b>Open me!</b>" : `<b>${nx.left}${STAR}</b><span class="bar"><i style="transform:scaleX(${nx.part.toFixed(3)})"></i></span>`}</span>`);
+  },
+  do_due(_, el) {
+    const s = this.hv.side, nx = s.next; if (this.hv.placing) return;
+    if (nx.ready) return s.cardy ? this.openPacket() : this.openHatch();
+    sound.tap(); wobble(el.querySelector(".dq"), 9); this.note(s.cardy ? `${plural(nx.left, "more star")} for the next pack.` : `${plural(nx.left, "more star")} and I'll hatch!`, true, s.cardy ? null : { v: 2 });
+  },
+  do_shelf() { if (this.hv.side.cardy) { sound.tap(); this.openAlbum(); } else this.do_book(); },
+  // Somebody new comes into the land.
+  arrive(uids) {
+    const h = this.hv; if (!h || h.view !== "land") return; this.drawHaven(); const l = uids.map((u) => h.side.list.find((a) => a.uid === u)).filter(Boolean); if (!l.length) return;
+    this.lookAt(l[l.length - 1]);
+    l.forEach((a, i) => { const e = this.petEl(a.uid); if (e) move(e, [{ transform: "translateY(-160%)", opacity: 0 }, { transform: "none", opacity: 1, offset: .55, easing: "ease-out" }, { transform: "translateY(-14%)", offset: .72, easing: "ease-in" }, { transform: "none", offset: .88 }, { transform: "translateY(-4%)", offset: .94 }, { transform: "none" }], { duration: 900, delay: i * 260, easing: "ease-in", fill: "backwards" }); setTimeout(() => this.hv === h && sound.boing(), 420 + i * 260); });
   },
   do_land() { sound.tap(); talk.stop(); this.landView(); },
   petEl(uid) { return this.hv.el.querySelector(`.pet[data-a="pet:${CSS.escape(uid)}"] .an`); },
-  do_pet(uid) { if (this.hv.placing) return; const w = this.st.wishes.find((x) => x.a.uid === uid && !x.done); this.careView(uid, w && w.op); },
+  do_pet(uid) { if (this.hv.placing) return; const w = this.hv.side.wishes.find((x) => x.a.uid === uid && !x.done); this.careView(uid, w && w.op); },
   do_wish(arg) { const i = arg.indexOf(":"); sound.tap(); this.careView(arg.slice(i + 1), arg.slice(0, i)); },
 
   // ---------- things that grow ----------
   do_gift(_, el) {
-    const st = this.st, h = this.hv, g = st.garden; if (h.placing) return;
-    if (!g.gifts) { sound.heart(); hop(el, 8); const n = g.every - g.over; return this.note(g.full ? `The sanctuary is full of good things! You have ${plural(st.hearts, "heart")}.` : `${plural(n, "more heart")} for a present.`, true); }
-    const had = st.planted.map((x) => x.k), free = Object.keys(THINGS).filter((k) => !had.includes(k));
-    // The same three on every screen: to begin with a tree, a pond and a nest.
-    const list = had.length ? free.sort((a, b) => chance(had.length + a) - chance(had.length + b)).slice(0, 3) : ["apple", "pond", "nest"];
+    const h = this.hv, side = h.side, g = side.gifts; if (h.placing) return;
+    if (!g.n) { sound.heart(); hop(el, 8); const n = g.every - g.over; return this.note(g.full ? `The sanctuary is full of good things! You have ${plural(side.hearts, "heart")}.` : `${plural(n, "more heart")} for a present.`, true); }
+    const had = side.planted.map((x) => x.k), free = Object.keys(THINGS).filter((k) => !had.includes(k)), luck = (k) => chance((side.cardy ? "shore" : "") + had.length + k);
+    // The same three on every screen: to begin with a tree, a pond and a nest, or for the cards a swing, flowers and a waterfall.
+    const list = had.length ? free.sort((a, b) => luck(a) - luck(b)).slice(0, 3) : side.first;
     sound.star(3);
     this.dialog(`<div class="dlg">${closeX}<h2>A present!</h2><p>What shall we add to the sanctuary?</p><div class="picks">${list.map((k) => `<button class="pk" data-a="take:${k}">${thingPic(k)}<span>${THINGS[k].n}</span></button>`).join("")}</div></div>`);
     say("A present! What shall we add to the sanctuary?");
@@ -3022,9 +3497,9 @@ Object.assign(Page.prototype, {
   placing(k, t) { const h = this.hv; if (!h || h.view !== "land") return; h.placing = k; this.drawHaven(); this.note(t, true); },
   async do_plot(i, el) {
     const h = this.hv, k = h && h.placing; if (!k || h.busy) return; h.busy = true; const here = this.stay();
-    const r = await this.st.ask("plant", { note: k, stars: +i }); if (!here()) return; h.busy = false; h.placing = null;
+    const r = await h.side.ask("plant", { note: k, stars: +i }); if (!here()) return; h.busy = false; h.placing = null;
     if (!r.ok) { sound.no(); this.drawHaven(); return this.note(r.message, true); }
-    for (let n = 0; n < 20 && !this.st.planted.some((x) => x.k === k && x.i === +i); n++) await wait(80);
+    for (let n = 0; n < 20 && !h.side.planted.some((x) => x.k === k && x.i === +i); n++) await wait(80);
     if (!here()) return; this.drawHaven();
     const e = h.el.querySelector(`.t-${k} .th`); sound.plop(); if (!e) return;
     move(e, [{ transform: "scale(.1)", opacity: 0 }, { transform: "scale(1.14,.9)", opacity: 1, offset: .5 }, { transform: "scale(.95,1.06)", offset: .75 }, { transform: "none" }], 620);
@@ -3053,17 +3528,17 @@ Object.assign(Page.prototype, {
 
   // ---------- close up ----------
   careView(uid, op) {
-    const h = this.hv, st = this.st, a = st.animals.find((x) => x.uid === uid); if (!h || !a) return;
-    const s = BY[a.id], left = s.hat[0] > 138; // the thought goes on the side with more room
+    const h = this.hv, st = this.st, a = h && h.side.list.find((x) => x.uid === uid); if (!h || !a) return;
+    const s = spOf(a), left = headLeft(a); // the thought goes on the side with more room
     this.visit(); Object.assign(h, { view: "care", pet: a, op: null, tool: null, held: null, marks: [], busy: false, placing: null });
-    h.el.className = "hv care-v";
-    h.el.innerHTML = `${place(s.t)}<button class="x" data-a="land" aria-label="Back to the sanctuary">${ic("back")}</button><div class="plate">${this.careName(a)}</div>
-      <div class="stage"><div class="fr big${left ? " left" : ""}${s.fly ? " flys" : ""}" style="--hx:${s.hat[0] / 2}%;--hy:${(100 - s.hat[1] / 1.8).toFixed(1)}%"><i class="shade"></i><div class="act" data-a="tickle"><div class="face">${pic(a.id, a.look, { hat: op ? "" : st.hat })}<div class="over"></div></div></div><div class="think" hidden></div></div><div class="mirror" hidden></div></div>
+    h.el.className = `hv care-v${a.c ? " card" : ""}`;
+    h.el.innerHTML = `${placeOf(a)}<button class="x" data-a="land" aria-label="Back to the sanctuary">${ic("back")}</button><div class="plate">${this.careName(a)}</div>
+      <div class="stage"><div class="fr big${left ? " left" : ""}${flies(a) ? " flys" : ""}" style="${headAt(a)}"><i class="shade"></i><div class="act" data-a="tickle"><div class="face">${faceOf(a, { hat: op ? "" : st.hat })}<div class="over"></div></div></div><div class="think" hidden></div></div><div class="mirror" hidden></div></div>
       <div class="tell" role="status"></div><div class="bench"></div><div class="wand"></div>`;
-    sound.voice(s); move(this.big(), [{ transform: "translateY(30px) scale(.7)", opacity: 0 }, { transform: "scale(1.04,.97)", opacity: 1, offset: .6 }, { transform: "none" }], 420);
+    cry(a); move(this.big(), [{ transform: "translateY(30px) scale(.7)", opacity: 0 }, a.c ? { transform: "scale(1.03)", opacity: 1, offset: .6 } : { transform: "scale(1.04,.97)", opacity: 1, offset: .6 }, { transform: "none" }], 420);
     if (op) this["care_" + op](); else this.benchTools(true);
   },
-  careName(a) { return `<div class="pn">${kindDot(BY[a.id].t)}<span><b>${esc(a.name)}</b><small>${esc(animalName(BY[a.id], a.look))}</small></span></div>${a.hearts ? `<div class="ph"><i>${heartPic}</i>${a.hearts}</div>` : ""}`; },
+  careName(a) { return `<div class="pn">${kindDot(spOf(a).kind)}<span><b>${esc(a.name)}</b><small>${esc(sortOf(a))}</small></span></div>${a.hearts ? `<div class="ph"><i>${heartPic}</i>${a.hearts}</div>` : ""}`; },
   big() { return this.hv.el.querySelector(".act"); },
   over() { return this.hv.el.querySelector(".face .over"); },
   mind(html) { const b = this.hv.el.querySelector(".think"); b.hidden = !html; if (html) { b.innerHTML = html; pop(b); } },
@@ -3077,36 +3552,38 @@ Object.assign(Page.prototype, {
   twinkle(x, y, holder = this.over()) { if (calm()) return; const e = document.createElement("i"); e.className = "tw"; e.innerHTML = TWINKLE; e.style.cssText = `left:${x * 100}%;top:${y * 100}%`; holder.append(e); e.animate([{ transform: "translate(-50%,-50%) scale(0) rotate(0)" }, { transform: "translate(-50%,-50%) scale(1.15) rotate(40deg)", offset: .45 }, { transform: "translate(-50%,-50%) scale(0) rotate(90deg)" }], 640).onfinish = () => e.remove(); },
 
   benchTools(hello) {
-    const h = this.hv, a = h.pet, w = this.st.wishes.filter((x) => x.a.uid === a.uid && !x.done).map((x) => x.op), hr = new Date().getHours();
-    this.visit(); h.el.classList.remove("op-teeth"); h.el.querySelector(".mirror").hidden = true; this.over().innerHTML = ""; this.mind(""); h.op = h.tool = null; h.busy = false; h.marks = [];
-    this.bench(WISHES.map((k) => `<button class="use" data-a="use:${k}" style="--c:${TOOLS[k].c[0]};--c2:${TOOLS[k].c[1]}">${tool(TOOLS[k].art)}${k === "teeth" && BIRDY.includes(CARE[a.id].smile) ? "Beak" : TOOLS[k].n}${w.includes(k) ? `<i class="bb">${heartPic}</i>` : ""}</button>`).join(""));
-    this.note(hello ? `${a.name} says ${hr < 12 ? "good morning" : hr < 17 ? "hello" : "good evening"}!` : `What next for ${a.name}?`, hello, BY[a.id]);
+    const h = this.hv, a = h.pet, w = h.side.wishes.filter((x) => x.a.uid === a.uid && !x.done).map((x) => x.op), hr = new Date().getHours();
+    this.visit(); h.el.classList.remove("op-teeth"); h.el.querySelector(".mirror").hidden = true; this.over().innerHTML = ""; this.dish(false); this.mind(""); h.op = h.tool = null; h.busy = false; h.marks = [];
+    this.bench(WISHES.map((k) => `<button class="use" data-a="use:${k}" style="--c:${TOOLS[k].c[0]};--c2:${TOOLS[k].c[1]}">${tool(TOOLS[k].art)}${k === "teeth" && beaky(a) ? "Beak" : TOOLS[k].n}${w.includes(k) ? `<i class="bb">${heartPic}</i>` : ""}</button>`).join(""));
+    this.note(hello ? `${a.name} says ${hr < 12 ? "good morning" : hr < 17 ? "hello" : "good evening"}!` : `What next for ${a.name}?`, hello, spOf(a));
   },
   do_use(op) { if (this.hv.busy) return; sound.tap(); this["care_" + op](); },
-  do_tickle(_, el) { const h = this.hv; if (h.tool || h.busy || h.op) return; sound.voice(BY[h.pet.id], 1.08); hop(el, el.offsetHeight * .1); },
+  do_tickle(_, el) { const h = this.hv; if (h.tool || h.busy || h.op) return; cry(h.pet, 1.08); hop(el, el.offsetHeight * .1); },
 
   // ---------- dinner ----------
   care_feed() {
-    const h = this.hv, a = h.pet, c = CARE[a.id]; this.visit(); h.op = "feed"; h.eaten = 0; h.box = h.el.querySelector(".face"); h.tool = null;
-    const list = three([c.eats, ...three(c.no.split(" ")).slice(0, 2)]);
-    this.mind(foodPic(c.eats));
-    this.bench(`<div class="fed">${"<i></i>".repeat(3)}</div>${list.map((k) => `<button class="fd" data-a="food:${k}" data-k="${k}" aria-label="${FOODS[k].n}">${foodPic(k)}</button>`).join("")}`);
-    this.note(`${a.name} is hungry. Which food does ${a.name} eat?`, true);
+    const h = this.hv, a = h.pet, c = h.diet = dietOf(a); this.visit(); h.op = "feed"; h.eaten = 0; h.box = h.el.querySelector(".face"); h.tool = null;
+    const list = three([c.want, ...three(c.other).slice(0, 2)]);
+    this.mind(c.pic(c.want)); this.dish(c.bowl);
+    this.bench(`<div class="fed">${"<i></i>".repeat(3)}</div>${list.map((k) => `<button class="fd" data-a="food:${k}" data-k="${k}" aria-label="${c.n(k)}">${c.pic(k)}</button>`).join("")}`);
+    this.note(c.ask, true);
   },
+  // For the cards there is a bowl in front of the frame, so that nothing is ever put on the picture.
+  dish(on) { const f = this.hv.el.querySelector(".face"), d = f.querySelector(".bowl"); if (!on) { if (d) d.remove(); return; } if (d) return; const e = document.createElement("i"); e.className = "bowl"; e.innerHTML = DISH; f.append(e); pop(e.firstElementChild); },
   do_food(k, el, e) { if (!e.detail) this.serve(k, el); }, // with a keyboard. Fingers are looked after by grab and drop
   async serve(k, el) {
-    const h = this.hv, a = h.pet, c = CARE[a.id]; if (h.busy || h.op !== "feed") return; h.busy = true; const here = this.stay();
-    const p = el.querySelector(".food"), r = p.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0] / 200, y: c.mouth[1] / 180 }), dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2, now = getComputedStyle(p).transform;
-    const right = k === c.eats, go = !calm() && p.animate([{ transform: now }, { transform: `translate(${dx}px,${dy}px) scale(${right ? .55 : .8})` }], { duration: 300, easing: "ease-in-out", fill: "forwards" });
+    const h = this.hv, c = h.diet; if (h.busy || h.op !== "feed") return; h.busy = true; const here = this.stay();
+    const p = el.querySelector(".food"), r = p.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0], y: c.mouth[1] }), dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2, now = getComputedStyle(p).transform;
+    const right = k === c.want, go = !calm() && p.animate([{ transform: now }, { transform: `translate(${dx}px,${dy}px) scale(${right ? .55 : .8})` }], { duration: 300, easing: "ease-in-out", fill: "forwards" });
     if (go) await go.finished.catch(() => {}); if (!here()) return;
     const act = this.big();
     if (!right) {
-      sound.no(); move(act.firstElementChild, [0, -5, 5, -4, 4, 0].map((d) => ({ translate: `${d}%` })), 520); this.note(`${a.name} doesn't eat ${FOODS[k].n}.`, true);
+      sound.no(); move(act.firstElementChild, [0, -5, 5, -4, 4, 0].map((d) => ({ translate: `${d}%` })), 520); this.note(c.no(k), true);
       p.style.transform = ""; if (go) { go.cancel(); move(p, [{ transform: `translate(${dx}px,${dy}px) scale(.8)` }, { transform: "none" }], 380); }
       await wait(420); if (here()) h.busy = false; return;
     }
-    p.style.visibility = "hidden"; if (go) go.cancel(); p.style.transform = ""; sound.munch(); this.sprinkle(x, y, 9, [FOODS[k].c, "#fff", FOODS[k].c]);
-    move(act, [1, .94, 1.03, .94, 1.03, .96, 1].map((v) => ({ transform: `scale(${2 - v},${v})` })), 620);
+    p.style.visibility = "hidden"; if (go) go.cancel(); p.style.transform = ""; sound.munch(); this.sprinkle(x, y, 9, [c.crumb(k), "#fff", c.crumb(k)]);
+    move(act, [1, .94, 1.03, .94, 1.03, .96, 1].map((v) => ({ transform: c.bowl ? `translateY(${((1 - v) * 60).toFixed(1)}%) rotate(${((1 - v) * 40).toFixed(1)}deg)` : `scale(${2 - v},${v})` })), 620);
     const dot = h.el.querySelectorAll(".fed i")[h.eaten++]; if (dot) { dot.className = "on"; pop(dot); }
     await wait(h.eaten < 3 ? 520 : 700); if (!here()) return;
     if (h.eaten >= 3) return this.cared("feed");
@@ -3158,7 +3635,7 @@ Object.assign(Page.prototype, {
   drop(e) {
     const h = this.hv, g = h && h.held; if (!g || g.id !== e.pointerId) return; h.held = null;
     if (g.food) {
-      g.el.classList.remove("up"); const p = g.el.querySelector(".food"), c = CARE[h.pet.id], b = h.box.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0] / 200, y: c.mouth[1] / 180 });
+      g.el.classList.remove("up"); const p = g.el.querySelector(".food"), c = h.diet, b = h.box.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0], y: c.mouth[1] });
       if (g.far < 12 || Math.hypot(e.clientX - x, e.clientY - y) < b.width * .3 || (e.clientX > b.left && e.clientX < b.right && e.clientY > b.top && e.clientY < b.bottom)) return this.serve(g.food, g.el);
       const from = p.style.transform; p.style.transform = ""; move(p, [{ transform: from }, { transform: "none" }], 260); return;
     }
@@ -3173,9 +3650,9 @@ Object.assign(Page.prototype, {
   // ---------- bath time ----------
   care_wash() {
     const h = this.hv, a = h.pet, box = h.el.querySelector(".face"); this.visit(); h.op = "wash"; this.mind(""); this.over().innerHTML = "";
-    const marks = places(CARE[a.id].mud).map(([x, y]) => ({ x: x / 200, y: y / 180, n: 3, run: 0 })); for (const m of marks) m.el = this.speck("mud", MUD, m);
+    this.dish(false); const marks = mudOf(a).map((m) => ({ ...m, n: 3, run: 0 })); for (const m of marks) m.el = this.speck("mud", MUD, m);
     this.rubbing({ box, marks, tool: SPONGE, name: "Sponge", grip: [.5, .5], reach: .1, falls: false,
-      rubbed: (m) => { m.el.style.opacity = m.n / 3; if (m.n) { if (!m.foam) { m.foam = this.speck("foam", FOAM, { x: m.x + .015, y: m.y - .01 }); m.foam.style.opacity = .9; pop(m.foam.firstElementChild); } else wobble(m.foam.firstElementChild, 12); } else { m.el.remove(); sound.bubble(); pop(m.foam && m.foam.firstElementChild); } },
+      rubbed: (m) => { m.el.style.opacity = m.n / 3; if (m.n) { if (!m.foam) { m.foam = this.speck("foam", FOAM, a.c ? { x: m.x + (m.x < .5 ? -.005 : .005), y: m.y - .005 } : { x: m.x + .015, y: m.y - .01 }); m.foam.style.opacity = .9; pop(m.foam.firstElementChild); } else wobble(m.foam.firstElementChild, 12); } else { m.el.remove(); sound.bubble(); pop(m.foam && m.foam.firstElementChild); } },
       done: () => { this.note("Now rinse off the bubbles.", true); this.rinse(marks); } });
     this.note(`${a.name} is all muddy! Rub it off.`, true);
   },
@@ -3192,7 +3669,7 @@ Object.assign(Page.prototype, {
 
   // ---------- teeth ----------
   care_teeth() {
-    const h = this.hv, a = h.pet, s = BY[a.id], c = coat(s, a.look), m = mouthOf(s); this.visit(); h.op = "teeth"; this.mind(""); h.el.classList.add("op-teeth");
+    const h = this.hv, a = h.pet, m = mouthOf(a), c = m.coat; this.visit(); h.op = "teeth"; this.dish(false); this.mind(""); h.el.classList.add("op-teeth");
     const mir = h.el.querySelector(".mirror"); mir.hidden = false; mir.innerHTML = `<div class="glass"><svg viewBox="0 0 400 300" style="--a:${c[0]};--b:${c[1]};--c:${c[2]};--d:${c[3]}" aria-hidden="true">${m.art}</svg><div class="over"></div></div>`; pop(mir.firstElementChild);
     const glass = mir.firstElementChild, over = glass.lastElementChild, teeth = glass.querySelectorAll(".tooth"), marks = m.at.map(([x, y], i) => ({ x: x / 400, y: y / 300, n: 3, run: 0, i })); for (const k of marks) k.el = this.speck("bug", bugPic(k.i), k, over);
     this.rubbing({ box: glass, marks, tool: BRUSH, name: "Toothbrush", grip: [.27, .22], reach: .085, falls: false, size: 1.55,
@@ -3203,7 +3680,7 @@ Object.assign(Page.prototype, {
         e.animate([{ translate: "0 0" }, { translate: `${d * 60}px -90px`, rotate: `${d * 160}deg`, offset: .45, easing: "ease-in" }, { translate: `${d * 150}px 220px`, rotate: `${d * 420}deg`, opacity: 0 }], { duration: 760, easing: "ease-out" }).onfinish = () => e.remove();
       },
       done: () => { this.note("Now a big rinse.", true); this.gargle(marks, over); } });
-    this.note(CARE[a.id].shine, true, s);
+    this.note(shineOf(a), true, spOf(a));
   },
   gargle(marks, over) {
     const h = this.hv; let sipped = false;
@@ -3219,13 +3696,13 @@ Object.assign(Page.prototype, {
 
   // ---------- all done ----------
   async cared(op) {
-    const h = this.hv, st = this.st, a = h.pet, s = BY[a.id], c = CARE[a.id], w = st.wishes.find((x) => x.a.uid === a.uid && x.op === op && !x.done), own = st.own(op), n = w ? (own.done ? 2 : 1) : 0, here = this.stay();
+    const h = this.hv, st = this.st, side = h.side, a = h.pet, s = spOf(a), w = side.wishes.find((x) => x.a.uid === a.uid && x.op === op && !x.done), own = st.own(op), n = w ? (own.done ? 2 : 1) : 0, here = this.stay();
     h.busy = true; h.tool = null; this.bench(""); this.mind(n ? `<span style="color:#ee4058;width:1.3em">${heartPic}</span>` : "");
     const act = this.big(); for (const i of [0, 1]) setTimeout(() => here() && hop(act, act.offsetHeight * .12), i * 480);
-    sound.heart(); setTimeout(() => here() && sound.voice(s, 1.06), 380); this.party(false);
-    const more = own.done && n ? " You did yours today too, so that's two hearts!" : op === "teeth" && own.any && !own.done ? " Now it's your turn to brush!" : "", t = { feed: `Yum! ${c.say}`, wash: "All clean! Thank you.", teeth: "So shiny! Thank you." }[op] + more;
+    sound.heart(); setTimeout(() => here() && cry(a, 1.06), 380); this.party(false);
+    const more = own.done && n ? " You did yours today too, so that's two hearts!" : op === "teeth" && own.any && !own.done ? " Now it's your turn to brush!" : "", t = { feed: dietOf(a).yum, wash: "All clean! Thank you.", teeth: "So shiny! Thank you." }[op] + more;
     this.note(t, true, s);
-    const plate = h.el.querySelector(".plate"), saved = n ? st.ask("care", { id: a.uid, note: op, stars: n }) : null;
+    const plate = h.el.querySelector(".plate"), saved = n ? side.ask("care", { id: a.uid, note: op, stars: n }) : null;
     if (n) { const r = await Promise.all([saved, flyStars(this.layer(), h.el.querySelector(".think"), plate, n, () => {}, heartPic)]); if (!r[0].ok) this.toast(r[0].message); if (!here()) return; if (r[0].ok) { this.put(plate, this.careName({ ...a, hearts: a.hearts + n })); pop(plate.querySelector(".ph")); } }
     await wait(1700); for (let i = 0; i < 65 && here() && talk.busy; i++) await wait(100);
     if (!here()) return; // gone somewhere else in the meantime
@@ -3233,21 +3710,21 @@ Object.assign(Page.prototype, {
   },
   // Back to the land, where the hearts go into the row at the top.
   async homeAgain(a, n) {
-    const h = this.hv, st = this.st; h.wait = n; this.landView(); const here = this.stay(); await wait(350); if (!here()) { h.wait = 0; return; }
+    const h = this.hv, side = h.side; h.wait = n; this.landView(); const here = this.stay(); await wait(350); if (!here()) { h.wait = 0; return; }
     const e = this.petEl(a.uid); if (!e) { h.wait = 0; return this.drawHaven(); } hop(e, 18);
     await flyStars(this.layer(), e, h.el.querySelector(".meter"), n, () => { h.wait = Math.max(0, h.wait - 1); if (!here()) return; this.drawHaven(); hop(h.el.querySelector(".meter"), 6); }, heartPic);
     h.wait = 0; await wait(n * 110 + 200); if (!here()) return; this.drawHaven();
-    const g = st.garden, all = st.wishes.every((w) => w.done);
+    const g = side.gifts, all = side.wishes.every((w) => w.done);
     if (all) { sound.tada(); this.party(true); h.el.querySelectorAll(".pet .an").forEach((x, i) => setTimeout(() => hop(x, 22), i * 60)); }
-    if (g.gifts) { setTimeout(() => here() && wobble(h.el.querySelector(".meter .gf"), 10), 300); this.note(`${all ? "Everyone is happy! And look" : "Look"}, a present for the sanctuary. Tap it!`, true); }
+    if (g.n) { setTimeout(() => here() && wobble(h.el.querySelector(".meter .gf"), 10), 300); this.note(`${all ? "Everyone is happy! And look" : "Look"}, a present for the sanctuary. Tap it!`, true); }
     else if (all) this.note(`Everyone is happy today. Well done, ${this.cfg.child}!`, true);
-    else { const next = st.wishes.find((w) => !w.done); this.note(`${next.a.name} would like something too.`, true); }
+    else { const next = side.wishes.find((w) => !w.done); this.note(`${next.a.name} would like something too.`, true); }
   },
 });
 
 // ---------- how to play ----------
-// Two short lessons in pictures, one for looking after the animals and one for battles. In each step a hand
-// shows what to do while one slow line says it. A step plays three times and then keeps still.
+// Short lessons in pictures: one for looking after the animals, one for the shore and one for battles. In each step a
+// hand shows what to do while one slow line says it. A step plays three times and then keeps still.
 const put = (x, y, w, html, cls = "") => `<div class="${cls}" style="left:${x}%;top:${y}%;width:${w}%">${html}</div>`;
 const hand = (x, y) => put(x, y, 11, HAND, "hd");
 const heartsRow = (n, w = 4.6) => `<div style="display:flex;gap:4%;color:#ee4058">${Array.from({ length: n }, () => `<i class="hh" style="display:block;flex:1">${heartPic}</i>`).join("")}</div>`;
@@ -3261,7 +3738,7 @@ function glide(ts, el, stops, ms) {
 }
 const TOURS = {
   care: (p) => {
-    const a = p.st.buddy, s = BY[a.id], c = CARE[a.id], k = coat(s, a.look), me = pic(a.id, a.look), m = mouthOf(s), w = 46, x0 = 14, y0 = 14, H = w * .9 * 16 / 9, head = [x0 + s.hat[0] / 200 * w, y0 + s.hat[1] / 180 * H], mouth = [x0 + c.mouth[0] / 200 * w, y0 + c.mouth[1] / 180 * H];
+    const a = p.st.buddy, s = BY[a.id], c = CARE[a.id], k = coat(s, a.look), me = pic(a.id, a.look), m = mouthOf(a), w = 46, x0 = 14, y0 = 14, H = w * .9 * 16 / 9, head = [x0 + s.hat[0] / 200 * w, y0 + s.hat[1] / 180 * H], mouth = [x0 + c.mouth[0] / 200 * w, y0 + c.mouth[1] / 180 * H];
     const foods = [c.no.split(" ")[0], c.eats, c.no.split(" ")[1]], mud = places(c.mud).slice(0, 5);
     return [
       { say: "This is where your animals live. Tap a thought bubble to see what they would like.", art: put(x0 - 6, y0 + 4, w, me) + put(58, 7, 16, thought(foodPic(c.eats)), "th1") + hand(82, 76),
@@ -3275,7 +3752,7 @@ const TOURS = {
           await Promise.all([glide(ts, $(".sp"), stops, 3400), glide(ts, $(".hd"), stops, 3400)]); await wait(300);
           show(".sp", 0); show(".sh", 1); const by = [...mud.keys()].sort((a, b) => mud[a][0] - mud[b][0]), rinse = [[0, 0], [26 + w * .8 - 84, -20], [26 + w * .1 - 84, -20], [0, 0]]; by.reverse().forEach((i, n) => setTimeout(() => { const e = $(".o" + i); if (e && e.style.opacity > 0) { move(e, [{ transform: "none", opacity: .9 }, { transform: "translateY(26px)", opacity: 0 }], 380); e.style.opacity = 0; } }, 900 + n * 260));
           await Promise.all([glide(ts, $(".sh"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(700); } },
-      { say: BIRDY.includes(c.smile) ? "Polish the beak until it shines. Birds have no teeth!" : "Brush every tooth until it shines.", art: `<div style="left:20%;top:9%;width:60%;height:80%;border-radius:9%/12%;overflow:hidden;border:1.2cqw solid #9adcf5"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;--a:${k[0]};--b:${k[1]};--c:${k[2]};--d:${k[3]}" aria-hidden="true">${m.art}</svg></div>` + m.at.map(([x, y], i) => put(21.2 + x / 400 * 57.6 - 3.4, 11.1 + y / 300 * 75.8 - 6, 6.8, bugPic(i), "g" + i)).join("") + put(80, 50, 17, tool(BRUSH), "br"),
+      { say: beaky(a) ? "Polish the beak until it shines. Birds have no teeth!" : "Brush every tooth until it shines.", art: `<div style="left:20%;top:9%;width:60%;height:80%;border-radius:9%/12%;overflow:hidden;border:1.2cqw solid #9adcf5"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;--a:${k[0]};--b:${k[1]};--c:${k[2]};--d:${k[3]}" aria-hidden="true">${m.art}</svg></div>` + m.at.map(([x, y], i) => put(21.2 + x / 400 * 57.6 - 3.4, 11.1 + y / 300 * 75.8 - 6, 6.8, bugPic(i), "g" + i)).join("") + put(80, 50, 17, tool(BRUSH), "br"),
         film: async (ts, $) => {
           const all = ts.querySelectorAll(".film"), at = m.at.map(([x, y]) => [21.2 + x / 400 * 57.6 - 84.5, 11.1 + y / 300 * 75.8 - 57]), stops = [[0, 0], ...at.flatMap(([x, y]) => [[x - 1.5, y + 1], [x + 1.5, y]]), [0, 0]]; all.forEach((f) => { f.style.opacity = .9; }); m.at.forEach((_, i) => { $(".g" + i).style.opacity = 1; });
           m.at.forEach((_, i) => setTimeout(() => { const e = $(".g" + i); if (!e) return; move(e, [{ transform: "none", opacity: 1 }, { transform: `translate(${i % 2 ? 30 : -30}px,-40px) rotate(120deg)`, opacity: 0 }], 420); e.style.opacity = 0; if (all[i]) all[i].style.opacity = 0; }, 3600 * ((i * 2 + 2) / (stops.length - 1))));
@@ -3287,22 +3764,44 @@ const TOURS = {
           const t = $(".tr"); if (!t) return; t.style.opacity = 1; hop($(".an"), 14); move(t.firstElementChild, [{ transform: "scale(.1)" }, { transform: "scale(1.12,.92)", offset: .6 }, { transform: "none" }], 560); await wait(1300); } },
     ];
   },
+  shore: (p) => {
+    const side = p.st.sides.album, a = side.list[side.list.length - 1], d = dietOf(a), me = faceOf(a), w = 32, x0 = 12, y0 = 22, H = w * 1.07 * 16 / 9, name = p.al.name;
+    const foods = [d.other[0], d.want, d.other[3]], rim = mudOf(a).slice(0, 6), W = 37, X = 26, Y = 9, h2 = W * 1.07 * 16 / 9;
+    return [
+      { say: `This is where your ${name} live. Tap a thought bubble to see what they would like.`, art: put(x0, y0, w, me) + put(48, 6, 16, thought(d.pic(d.want)), "th1") + hand(82, 76),
+        film: async (ts, $) => { const to = [56 - 82, 28 - 76]; await glide(ts, $(".hd"), [[0, 0], [...to, 1, .6], [...to, .84, .75], [...to, 1]], 1900); hop($(".th1"), 10); hop($(".an"), 14); await wait(900); } },
+      { say: "Find the fruit in the bubble, and put it in the bowl.", art: put(x0, y0 - 6, w, me) + put(x0 + w / 2 - 10, y0 + H - 20, 20, DISH) + put(45, 4, 14, thought(d.pic(d.want))) + foods.map((_, i) => put(56 + i * 14.5, 66, 12.5, tile())).join("") + foods.map((f, i) => put(57.3 + i * 14.5, 68.4, 9.9, d.pic(f), "f" + i)).join("") + hand(76, 82),
+        film: async (ts, $) => { const to = [x0 + w / 2 - 5 - 71.8, y0 + H - 26 - 68.4]; $(".f1").style.opacity = 1; await glide(ts, $(".hd"), [[0, 0], [-2, -4, .85]], 700); await Promise.all([glide(ts, $(".hd"), [[-2, -4, .85], [to[0] - 1, to[1] + 2, .85]], 1300), glide(ts, $(".f1"), [[0, 0], [to[0], to[1], .8]], 1300)]); $(".f1").style.opacity = 0; hop($(".an"), 10); await wait(900); glide(ts, $(".f1"), [[0, 0], [0, 0]], 1); $(".f1").style.opacity = 1; await wait(200); } },
+      { say: "Rub the mud off the frame. Then rinse it with the shower.", art: put(X, Y, W, me) + rim.map((m, i) => put(X + m.x * W - 2.1, Y + m.y * h2 - 3.7, 4.2, MUD, "m" + i) + put(X + m.x * W - 2.2, Y + m.y * h2 - 3.9, 4.4, FOAM, "o" + i)).join("") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "sh") + hand(82, 60),
+        film: async (ts, $) => {
+          const go = rim.map((m) => [X + m.x * W - 83, Y + m.y * h2 - 52]), show = (q, v) => { const e = $(q); if (e) e.style.opacity = v; }; rim.forEach((_, i) => { show(".m" + i, 1); show(".o" + i, 0); }); show(".sp", 1); show(".sh", 0);
+          const stops = [[0, 0], ...go.flatMap(([x, y]) => [[x - 2, y], [x + 2, y - 1]]), [0, 0]]; go.forEach((_, i) => setTimeout(() => { show(".m" + i, 0); show(".o" + i, .9); if ($(".o" + i)) pop($(".o" + i)); }, 3400 * ((i * 2 + 2) / (stops.length - 1))));
+          await Promise.all([glide(ts, $(".sp"), stops, 3400), glide(ts, $(".hd"), stops, 3400)]); await wait(300);
+          show(".sp", 0); show(".sh", 1); const rinse = [[0, 0], [X + W * .9 - 84, -30], [X + W * .1 - 84, -30], [0, 0]]; [...rim.keys()].sort((a, b) => rim[b].x - rim[a].x).forEach((i, n) => setTimeout(() => { const e = $(".o" + i); if (e && e.style.opacity > 0) { move(e, [{ transform: "none", opacity: .9 }, { transform: "translateY(26px)", opacity: 0 }], 380); e.style.opacity = 0; } }, 900 + n * 240));
+          await Promise.all([glide(ts, $(".sh"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(700); } },
+      { say: "Happy ones give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 8, 44, heartsRow(p.cfg.gift_every)) + put(52, 3, 15, GIFT, "gi") + put(10, 34, 28, me) + put(48, 28, 36, thingPic(side.first[0]), "tr") + hand(84, 78),
+        film: async (ts, $) => {
+          const hs = [...ts.querySelectorAll(".hh")]; hs.forEach((e) => { e.style.opacity = .2; }); $(".tr").style.opacity = 0;
+          hop($(".an"), 16); for (const e of hs) { e.style.opacity = 1; pop(e); await wait(230); } wobble($(".gi"), 12); await glide(ts, $(".hd"), [[0, 0], [58 - 84, 20 - 78, 1, .7], [58 - 84, 20 - 78, .82, .85], [58 - 84, 20 - 78]], 1500);
+          const t = $(".tr"); if (!t) return; t.style.opacity = 1; hop($(".an"), 14); move(t.firstElementChild, [{ transform: "scale(.1)" }, { transform: "scale(1.12,.92)", offset: .6 }, { transform: "none" }], 560); await wait(1300); } },
+    ];
+  },
   battle: (p) => {
-    const a = p.st.buddy, f = p.arena ? p.arena.foe : { id: "kiwi", look: 0 }, me = put(5, 24, 36, pic(a.id, a.look), "me1"), it = put(59, 24, 36, `<div style="transform:scaleX(-1)">${pic(f.id, f.look)}</div>`, "it1");
+    const g = p.arena, side = g.side, f = g.foe, own = [...side.list].reverse(), a = side.cardy ? own.find((x) => x.id !== f.id) || own[0] : p.st.buddy, wide = side.cardy ? 28 : 36, turned = (t) => (f.c ? t : `<div style="transform:scaleX(-1)">${t}</div>`), me = put(side.cardy ? 9 : 5, 24, wide, faceOf(a), "me1"), it = put(side.cardy ? 63 : 59, 24, wide, turned(faceOf(f)), "it1");
     const big = (m, x, y, w = 13, cls = "") => put(x, y, w, `<div style="aspect-ratio:1;border-radius:26%;background:${MOVES[m].c[0]};color:#fff;display:grid;place-items:center;box-shadow:0 4px 0 ${MOVES[m].c[1]}"><div style="width:70%">${moveIcon(m)}</div></div>`, cls);
     const strong = put(47, 5, 14, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1), "th1");
     return [
       { say: "It's only a game, and nobody gets hurt. When the hearts run out, it's time for a nap.", art: me + it + put(12, 8, 22, heartsRow(5)) + put(66, 8, 22, heartsRow(5), "h2"),
         film: async (ts, $) => {
           const hs = [...ts.querySelectorAll(".h2 .hh")], eyes = (nap) => { const o = $(".it1 .eo"), c = $(".it1 .ec"); if (o && c) { o.style.display = nap ? "none" : ""; c.style.display = nap ? "block" : ""; } }; hs.forEach((e) => { e.style.opacity = 1; }); eyes(false); $(".it1").style.transform = ""; await wait(500);
-          for (const e of hs.reverse()) { hop($(".me1"), 8); move(e, [{ transform: "scale(1.8)" }, { transform: "none" }], 260); e.style.opacity = .2; await wait(420); } eyes(true); const n = $(".it1"); if (n) { n.style.transformOrigin = "50% 95%"; n.style.transition = "transform .5s"; n.style.transform = "scale(1.05,.86)"; } await wait(1700); } },
+          for (const e of hs.reverse()) { hop($(".me1"), 8); move(e, [{ transform: "scale(1.8)" }, { transform: "none" }], 260); e.style.opacity = .2; await wait(420); } eyes(true); const n = $(".it1"); if (n) { n.style.transformOrigin = "50% 95%"; n.style.transition = "transform .5s"; n.style.transform = f.c ? "rotate(9deg)" : "scale(1.05,.86)"; } await wait(1700); } },
       { say: "The bubble shows what the visitor is going to do.", art: me + it + strong + hand(78, 78),
         film: async (ts, $) => { pop($(".th1")); await wait(300); await glide(ts, $(".hd"), [[0, 0], [54 - 78, 28 - 78, 1, .65], [54 - 78, 28 - 78, .86, .8], [54 - 78, 28 - 78]], 1700); hop($(".th1"), 10); await wait(900); } },
       { say: "Fast beats strong. Clever beats fast. Strong beats clever.", art: [1, 2, 0].map((m, i) => big(m, 22, 6 + i * 31, 14, "a" + i) + put(41, 15 + i * 31, 18, `<div style="text-align:center;font-weight:700;font-size:4.4cqw;color:#21382f;background:rgba(255,255,255,.88);border-radius:99px">beats</div>`) + big(beatenMove(m), 64, 6 + i * 31, 14, "b" + i)).join(""),
         film: async (ts, $) => { for (const i of [0, 1, 2]) { const x = $(".a" + i), y = $(".b" + i); if (!x) return; hop(x, 14); await wait(420); move(y, [{ transform: "none" }, { transform: "rotate(-14deg) scale(.7)", opacity: .45, offset: .5 }, { transform: "none", opacity: 1 }], 1100); await wait(1500); } } },
-      { say: "So press the one that beats it!", art: put(59, 8, 32, `<div style="transform:scaleX(-1)">${pic(f.id, f.look)}</div>`, "it1") + put(46, 5, 13, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1)) + put(8, 8, 32, pic(a.id, a.look), "me1") + [0, 1, 2].map((m) => big(m, 22 + m * 21, 68, 14, "k" + m)).join("") + hand(82, 84),
+      { say: "So press the one that beats it!", art: put(side.cardy ? 63 : 59, 8, wide - 4, turned(faceOf(f)), "it1") + put(46, 5, 13, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1)) + put(8, 8, wide - 4, faceOf(a), "me1") + [0, 1, 2].map((m) => big(m, 22 + m * 21, 68, 14, "k" + m)).join("") + hand(82, 84),
         film: async (ts, $) => { await glide(ts, $(".hd"), [[0, 0], [48 - 82, 80 - 84, 1, .7], [48 - 82, 80 - 84, .82, .85], [48 - 82, 80 - 84]], 1600); hop($(".k1"), 10); glide(ts, $(".me1"), [[0, 0], [22, 0, 1.04, .45], [16, 0, 1, .55], [0, 0]], 1100); await wait(480); shake($(".it1")); await wait(1500); } },
-      { say: "After three turns your special lights up. It always works!", art: me + it + put(38, 66, 24, `<div class="sp1" style="border-radius:20px;background:rgba(255,255,255,.7);padding:6% 10%;display:grid;gap:8px;justify-items:center;color:#3b2a00;box-shadow:0 4px 0 rgba(20,50,30,.2)"><div style="width:44%">${kindIcon(BY[a.id].t).replace("<svg ", '<svg style="width:100%;height:auto" ')}</div><span class="pips">${"<i></i>".repeat(3)}</span></div>`) + hand(80, 82),
+      { say: "After three turns your special lights up. It always works!", art: me + it + put(38, 66, 24, `<div class="sp1" style="border-radius:20px;background:rgba(255,255,255,.7);padding:6% 10%;display:grid;gap:8px;justify-items:center;color:#3b2a00;box-shadow:0 4px 0 rgba(20,50,30,.2)"><div style="width:44%">${kindIcon(spOf(a).kind).replace("<svg ", '<svg style="width:100%;height:auto" ')}</div><span class="pips">${"<i></i>".repeat(3)}</span></div>`) + hand(80, 82),
         film: async (ts, $) => { const b = $(".sp1"), d = [...ts.querySelectorAll(".pips i")]; b.style.background = "rgba(255,255,255,.7)"; d.forEach((i) => { i.style.background = ""; }); for (const i of d) { await wait(420); i.style.background = "#b8660a"; pop(i); } b.style.background = "linear-gradient(#ffe07a,#ffb62e)"; wobble(b, 4); await glide(ts, $(".hd"), [[0, 0], [52 - 80, 82 - 82, 1, .7], [52 - 80, 82 - 82, .82, .85], [52 - 80, 82 - 82]], 1400); hop($(".me1"), 16); shake($(".it1")); await wait(1300); } },
     ];
   },
@@ -3310,7 +3809,7 @@ const TOURS = {
 
 Object.assign(Page.prototype, {
   do_tour(name) {
-    const box = name === "care" ? this.hv && this.hv.el : this.arena && this.arena.d.querySelector(".ring"); if (!box || this.touring) return;
+    const box = name !== "battle" ? this.hv && this.hv.el : this.arena && this.arena.d.querySelector(".ring"); if (!box || this.touring) return;
     const t = this.touring = { name, steps: TOURS[name](this), i: 0, el: document.createElement("div") };
     t.el.className = "tour"; t.el.innerHTML = `<div class="tc"><button class="x" data-a="tourend" aria-label="Close">${ic("x")}</button><div class="ts"></div><p role="status"></p><div class="tn"><button class="btn" data-a="tourstep:-1" aria-label="Back">${ic("back")}</button><div class="dots">${t.steps.map(() => "<i></i>").join("")}</div><button class="btn go" data-a="tourstep:1"></button></div></div>`;
     box.append(t.el); pop(t.el.firstElementChild); this.tourShow();
@@ -3326,60 +3825,81 @@ Object.assign(Page.prototype, {
   do_tourstep(d) { const t = this.touring; if (!t) return; sound.tap(); t.i += +d; if (t.i >= t.steps.length) return this.do_tourend(); t.i = Math.max(0, t.i); this.tourShow(); },
   do_tourend() {
     const t = this.touring; if (!t) return; this.touring = null; talk.stop(); memo.set("tour/" + t.name, "1"); t.el.remove();
-    if (t.name === "care" && this.hv && this.hv.view === "land") this.greet(); else if (t.name === "battle" && this.arena) this.pickView(true);
+    if (t.name !== "battle") { if (this.hv && this.hv.view === "land") this.greet(); } else if (this.arena) this.pickView(true);
   },
 });
 
 Object.assign(Page.prototype, {
   // ---------- the album ----------
-  // The list is fetched once. Until it is here, or if the album's to-do list is missing, the page goes on without an album.
+  // The list is fetched once. If it won't come, or if the album's to-do list is missing, the page goes on without an album.
   loadAlbum() {
-    const c = this.cfg.album; this.al = null; if (!c) return;
-    albumFrom(c.list, this.cfg.seed || this.cfg.prefix).then((al) => { if (this.cfg.album === c) { this.al = al; this.changed(); } }).catch((e) => console.warn("animal-stars", "the album's list won't load", e));
+    const c = this.cfg.album, had = (al) => { if (this.cfg.album !== c) return; this.al = this.st.al = al; this.changed(); }; if (!c) { this.al = this.st.al = null; return; }
+    this.al = undefined; this.st.al = null;
+    albumFrom(c.list, this.cfg.seed || this.cfg.prefix, c.size).then((al) => { learnNames(al.cards); had(al); }).catch((e) => { console.warn("animal-stars", "the album's list won't load", e); had(null); });
   },
+  // The album's tile on the page, for an album that is not a sanctuary.
   drawTile() {
-    const st = this.st, al = this.al, on = !!(al && st.got.album && st.h.states[st.id.album]), p = on ? st.pack(al) : null, all = this.root.querySelectorAll(".atile");
-    const html = on ? `<span class="dp">${PACKET(p.next ? p.next.r : 1)}${p.waiting > 1 ? `<i class="waitn">${p.waiting}</i>` : ""}</span><span class="dt"><b>${esc(al.name)}</b>${p.ready || !p.next ? "" : `<span class="bar"><i style="transform:scaleX(${p.part})"></i></span>`}<small>${p.ready ? "Open a packet!" : p.next ? `${p.left} ${STAR} to a packet` : "You found them all!"}</small></span><span class="dn">${st.album.length} of ${al.cards.length}</span>` : "";
+    const st = this.st, al = this.al, on = st.hasAlbum && !st.two, p = on ? st.pack(al) : null, all = this.root.querySelectorAll(".atile"), over = p && !p.cards.length;
+    const html = on ? `<span class="dp">${PACKET(p.best)}${p.waiting > 1 ? `<i class="waitn">${p.waiting}</i>` : ""}</span><span class="dt"><b>${esc(al.name)}</b>${p.ready || over ? "" : `<span class="bar"><i style="transform:scaleX(${p.part})"></i></span>`}<small>${p.ready ? "Open a pack!" : over ? "You found them all!" : `${p.left} ${STAR} to a pack`}</small></span><span class="dn">${st.album.length} of ${al.cards.length}</span>` : "";
     const more = on && this.packs != null && p.waiting > this.packs; if (on) this.packs = p.waiting;
-    all.forEach((e) => { e.hidden = !on; e.classList.toggle("hot", !!(p && p.ready)); if (more) setTimeout(() => wobble(e, 3), 900); e.setAttribute("aria-label", on ? `${al.name}. ${p.ready ? plural(p.waiting, "packet") + " to open" : `${st.album.length} of ${al.cards.length} found`}` : ""); this.put(e, html); });
-    if (this.bookOf && on) this.redrawAlbum();
+    all.forEach((e) => { e.hidden = !on; e.classList.toggle("hot", !!(p && p.ready)); if (more) setTimeout(() => wobble(e, 3), 900); e.setAttribute("aria-label", on ? `${al.name}. ${p.ready ? plural(p.waiting, "pack") + " to open" : `${st.album.length} of ${al.cards.length} found`}` : ""); this.put(e, html); });
+    if (this.bookOf && st.hasAlbum) this.redrawAlbum();
   },
   do_tile() { sound.tap(); if (this.st.pack(this.al).ready) this.openPacket(); else this.openAlbum(); },
 
-  // ---------- opening a packet ----------
+  // ---------- opening a pack ----------
+  // Three taps tear it open. Then the cards lie face down, and are turned over one at a time.
   openPacket() {
     const p = this.st.pack(this.al); if (!p.ready || this.packing) return;
-    const me = this.packing = { ...p, taps: 0 }; sound.star(1);
-    // The picture is asked for now, so that it is there when the packet opens.
-    const src = /src="([^"]+)"/.exec(photo(this.al, p.next, true)); if (src) { const i = new Image(); i.referrerPolicy = "no-referrer"; i.src = src[1].replace(/&amp;/g, "&"); }
-    this.dialog(`<div class="hatch unpack"><div class="say">Tap the packet!</div><button class="packbox" data-a="rip" aria-label="Tap the packet">${PACKET(p.next.r)}</button><div class="names"><button class="chip" data-a="album">${ic("book")}My album</button></div></div>`, "clear", () => { if (this.packing === me) this.packing = null; });
-    wobble(this.top().querySelector(".packbox"), 7);
+    const me = this.packing = { ...p, taps: 0, up: 0 }; sound.star(1);
+    // The pictures are asked for now, so that they are there when the cards are turned over.
+    for (const c of p.cards) { const src = /src="([^"]+)"/.exec(photo(this.al, c, true)); if (src) { const i = new Image(); i.referrerPolicy = "no-referrer"; i.src = src[1].replace(/&amp;/g, "&"); } }
+    this.dialog(`<div class="hatch unpack"><div class="say">Tap the pack!</div><button class="packbox" data-a="rip" aria-label="Tap the pack">${PACKET(p.best)}</button>${this.hv ? `<div class="names"><button class="chip" data-a="close">Not now</button></div>` : `<div class="names"><button class="chip" data-a="album">${ic("book")}My album</button></div>`}</div>`, "clear packs", () => { if (this.packing === me) this.packing = null; if (me.saved && !me.gone) this.unpacked(me); });
+    wobble(this.top().querySelector(".packbox"), 7); say("Tap the pack!");
   },
   async do_rip(_, el) {
     const g = this.packing; if (!g || g.taps >= 3) return;
-    g.taps++; sound.rip(); el.innerHTML = PACKET(g.next.r, g.taps); wobble(el, 4 + g.taps * 2);
+    g.taps++; sound.rip(); el.innerHTML = PACKET(g.best, g.taps); wobble(el, 4 + g.taps * 2);
     const L = this.layer(), r = el.getBoundingClientRect(), o = L.getBoundingClientRect(); burst(L, r.left + r.width / 2 - o.left, r.top + r.height * .2 - o.top, 5 + g.taps * 3, .45);
     if (g.taps < 3) return;
-    const d = this.top(), al = this.al, c = g.next, box = d.querySelector(".unpack"); d.querySelector(".names").style.visibility = "hidden";
-    const [res] = await Promise.all([this.st.ask("packet", { note: c.n, animal: { no: c.no, n: g.n } }), wait(620)]);
-    if (!d.open) return;
-    if (!res.ok) { d.close(); return this.toast(res.gone ? "Somebody opened it already!" : res.message); }
-    (c.r > 2 ? sound.rare : sound.tada).call(sound);
-    const wow = ["", "", "", "a rare one", "a legendary one"][c.r], more = g.waiting > 1;
-    box.innerHTML = `<div class="say">${wow ? `Wow, ${wow}!` : "You found a new one!"}</div><div class="side-by"><div class="flip still">${foundCard(al, c, { found: isoDay() }, new Set(this.st.album.map((a) => a.no)))}<div class="back cover" style="--k:${FOIL[c.r][0]};--k2:#fffdf5"><div>${STAR}</div></div></div><div class="tray" style="visibility:hidden"><button class="btn go" data-a="keep:${c.no}">Put it in my album</button>${more ? `<button class="btn" data-a="nextpack">Open another packet</button>` : ""}</div></div>`;
-    const card = box.querySelector(".acard"), cover = box.querySelector(".cover"), tray = box.querySelector(".tray");
-    // The picture is never moved or changed: the cover comes in on top, and is then lifted away from it.
-    card.style.visibility = "hidden"; this.party(true);
-    if (!calm()) { await cover.animate([{ transform: "scale(.2) rotate(-14deg)", opacity: 0 }, { transform: "scale(1.04)", opacity: 1, offset: .7 }, { transform: "none" }], { duration: 480, easing: "ease-out" }).finished; await wait(260); }
-    card.style.visibility = "";
-    if (!calm()) await cover.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-46px) rotate(-7deg)", opacity: 0 }], { duration: 360, easing: "ease-in" }).finished;
-    cover.remove(); tray.style.visibility = ""; pop(tray);
-    if (d.open) say(`You found ${c.say || c.n}!${wow ? ` That's ${wow}!` : ""}`);
+    const d = this.top(), al = this.al, box = d.querySelector(".unpack"), n = g.cards.length; d.querySelector(".names").style.visibility = "hidden";
+    // All of them are written down at once, so none is lost if somebody walks away halfway.
+    const [res] = await Promise.all([this.st.ask("packet", { note: g.cards.map((c) => c.n).join(", "), animal: { cards: g.cards.map((c, i) => ({ no: c.no, n: g.n + i, name: c.n })) } }), wait(620)]);
+    if (!res.ok) { if (d.open) d.close(); return this.toast(res.gone ? "Somebody opened it already!" : res.message); }
+    g.saved = true; if (!d.open) return this.unpacked(g);
+    sound.tada(); this.party(true);
+    box.innerHTML = `<div class="say">${n > 1 ? `${["", "", "Two", "Three", "Four", "Five"][n]} new ones! Tap to turn them over.` : "A new one! Tap to turn it over."}</div><div class="three" style="--n:${n}">${g.cards.map((c, i) => `<button class="tcard r${c.r}" data-a="turn:${i}" style="--k:${tint(al, c)};--f:${FOIL[g.best][0]};--f2:${FOIL[g.best][1]}" aria-label="A card, face down"><span class="tf"><span class="tp">${photo(al, c, true)}</span><span class="tt"><b>${esc(c.n)}</b><small>${esc(c.k.join(" and "))}</small><span class="rar" style="background:${RARITY[c.r].c}">${gems(c.r)}${RARITY[c.r].n}</span></span></span><span class="tcover">${STAR}</span></button>`).join("")}</div><div class="tray row3" style="visibility:hidden"></div>`;
+    box.querySelectorAll(".tcard").forEach((e, i) => move(e, [{ transform: "translateY(120px) scale(.3)", opacity: 0 }, { transform: "scale(1.04)", opacity: 1, offset: .7 }, { transform: "none" }], { duration: 460, delay: i * 130, easing: "ease-out", fill: "backwards" }));
+    say(n > 1 ? "Tap to turn them over." : "Tap to turn it over.");
+  },
+  // The picture is never moved or changed: its cover is lifted away from it.
+  async do_turn(i, el) {
+    const g = this.packing, c = g && g.cards[i]; if (!c || !g.saved) return;
+    if (el.classList.contains("up")) return this.do_sayit(c.no);
+    el.classList.add("up"); el.setAttribute("aria-label", c.n); g.up++; const last = g.up === g.cards.length, d = this.top(), wow = ["", "", "", "a rare one", "a legendary one"][c.r];
+    const cover = el.querySelector(".tcover"), L = this.layer(), o = L.getBoundingClientRect(), b = el.getBoundingClientRect();
+    if (c.r > 2) { sound.rare(); this.party(true); } else { sound.trick(); burst(L, b.left + b.width / 2 - o.left, b.top + b.height * .2 - o.top, c.r > 1 ? 16 : 9, .5); }
+    say(`${wow ? `Wow, ${wow}! ` : ""}${c.n}!`);
+    const go = calm() ? null : cover.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-70px) rotate(-9deg) scale(1.02)", opacity: 0 }], { duration: 380, easing: "ease-in" }); if (go) await go.finished.catch(() => {}); cover.remove();
+    if (!last || !d.open) return;
+    await wait(500); if (!d.open) return; const tray = d.querySelector(".tray"), home = this.st.two;
+    d.querySelector(".say").textContent = c.r > 2 ? `Wow, ${wow}!` : g.cards.length > 1 ? "All new!" : "You found a new one!";
+    tray.innerHTML = `<button class="btn go" data-a="keep">${home ? "To the sanctuary!" : "Put them in my album"}</button>${g.waiting > 1 ? `<button class="btn" data-a="nextpack">Open another pack</button>` : ""}`; tray.style.visibility = ""; pop(tray);
+  },
+  // What happens after a pack: the new ones go into their sanctuary, or into the album if they have none.
+  async unpacked(g) {
+    g.gone = true; const last = g.cards[g.cards.length - 1]; await this.noted(last.no);
+    if (this.hv && this.hv.side.cardy) { if (this.hv.view !== "land") return; this.arrive(g.cards.map((c) => (this.st.album.find((a) => a.no === c.no) || {}).uid)); this.hv.visit++; this.note(`Welcome, ${g.cards.map((c) => c.n).join(", ").replace(/, ([^,]*)$/, " and $1")}!`, true); }
   },
   // Waits for the house to have written the last one down.
-  async noted(n) { for (let i = 0; i < 20 && !this.st.album.some((a) => a.n === n); i++) await wait(120); },
-  async do_keep(no) { const g = this.packing; sound.star(3); this.do_close(); if (g) await this.noted(g.n); this.openAlbum(int(no)); },
-  async do_nextpack() { const g = this.packing; this.do_close(); this.packing = null; if (g) await this.noted(g.n); if (!this.top()) this.openPacket(); },
+  async noted(no) { for (let i = 0; i < 25 && !this.st.album.some((a) => a.no === no); i++) await wait(120); },
+  async do_keep() {
+    const g = this.packing; sound.star(3); if (!g) return this.do_close();
+    if (this.st.two && this.hv && this.hv.side.cardy) return this.do_close();
+    g.gone = true; this.do_close(); await this.noted(g.cards[g.cards.length - 1].no);
+    if (this.st.two) this.do_into("album"); else this.openAlbum(g.cards[g.cards.length - 1].no);
+  },
+  async do_nextpack() { const g = this.packing; if (!g) return; g.gone = true; this.do_close(); this.packing = null; await this.noted(g.cards[g.cards.length - 1].no); if (this.hv) this.drawHaven(); if (!this.packing) this.openPacket(); },
 
   // ---------- looking through it ----------
   do_album() { sound.tap(); const d = this.top(); if (d) this.do_close(); this.openAlbum(); },
@@ -3390,9 +3910,9 @@ Object.assign(Page.prototype, {
     const block = (title, list, note) => `<h3>${title}<span>${note || `${list.filter((c) => got.has(c.no)).length} of ${list.length}`}</span></h3><div class="slots">${list.map(slot).join("")}</div>`;
     const pages = Array.from({ length: Math.min(al.pages, n) }, (_, i) => al.cards.slice(i * per, i === al.pages - 1 ? n : (i + 1) * per)).filter((l) => l.length);
     const last = [...st.album].reverse().slice(0, 6).map((a) => al.by.get(a.no)).filter(Boolean);
-    const bar = p.ready ? `<button class="next" data-a="packet">${PACKET(p.next.r)}<span><b>Open a packet!</b><small>${p.waiting > 1 ? `${p.waiting} are waiting` : "It's ready for you"}</small></span></button>`
-      : p.next ? `<div class="next">${PACKET(p.next.r)}<span>The next packet<span class="bar"><i style="transform:scaleX(${p.part})"></i></span><small>${p.left} ${STAR} to go</small></span></div>` : "";
-    return `<div class="vault album">${closeX}<h2>My ${esc(al.name)}</h2><p>${got.size ? `${got.size} of ${n} found. Tap one to see its card.` : "Open a packet to find your first one."}</p>${bar}
+    const bar = p.ready ? `<button class="next" data-a="packet">${PACKET(p.best)}<span><b>Open a pack!</b><small>${p.waiting > 1 ? `${p.waiting} are waiting` : "It's ready for you"}</small></span></button>`
+      : p.cards.length ? `<div class="next">${PACKET(p.best)}<span>The next pack<span class="bar"><i style="transform:scaleX(${p.part})"></i></span><small>${p.left} ${STAR} to go</small></span></div>` : "";
+    return `<div class="vault album">${closeX}<h2>My ${esc(al.name)}</h2><p>${got.size ? `${got.size} of ${n} found. Tap one to see its card.` : "Open a pack to find your first ones."}</p>${bar}
       <div class="kinds">${[1, 2, 3, 4].map((r) => { const l = al.cards.filter((c) => c.r === r); return l.length ? `<span style="color:${RARITY[r].c}">${gems(r)}<span style="color:var(--ink)">${RARITY[r].n} ${l.filter((c) => got.has(c.no)).length} of ${l.length}</span></span>` : ""; }).join("")}</div>
       ${last.length ? block("Newest", last, " ") : ""}${pages.map((l, i) => block(pages.length > 1 ? `Page ${i + 1}` : "The album", l)).join("")}
       ${al.picture && al.credit ? `<p class="cr">${esc(al.credit)}</p>` : ""}</div>`;
@@ -3402,30 +3922,31 @@ Object.assign(Page.prototype, {
     this.bookOf = this.dialog(this.albumHtml(mark), "sheet", () => { this.bookOf = null; }); this.bookOf.mark = mark; this.bookOf.seen = this.albumNow(); this.lookOut(this.bookOf);
   },
   albumNow() { return this.st.album.length + "/" + this.st.earned; },
-  // Only the pictures on the screen are asked for, once the page has stopped there.
+  // Only the pictures on the screen are asked for, once it has stopped moving there. d is a dialog, or the page itself.
   lookOut(d) {
     if (d.eye) d.eye.disconnect();
-    const near = new Set(), had = d.had = d.had || new Set(); let t;
+    const near = new Set(), had = d.had = d.had || new Set(), here = () => (d.showModal ? d.open : d.isConnected); let t;
     const eye = d.eye = new IntersectionObserver((l) => {
       for (const e of l) near[e.isIntersecting ? "add" : "delete"](e.target);
-      clearTimeout(t); t = setTimeout(() => { if (d.open) for (const i of near) { eye.unobserve(i); had.add(i.src = i.dataset.src); } near.clear(); }, 150);
-    }, { root: d, rootMargin: "80px" });
-    d.querySelectorAll("img[data-src]").forEach((i) => { if (had.has(i.dataset.src)) i.src = i.dataset.src; else eye.observe(i); });
+      clearTimeout(t); t = setTimeout(() => { if (here()) for (const i of near) { eye.unobserve(i); had.add(i.src = i.dataset.src); } near.clear(); }, 150);
+    }, { root: d.showModal ? d : null, rootMargin: "80px" });
+    d.querySelectorAll("img[data-src]:not([src])").forEach((i) => { if (had.has(i.dataset.src)) i.src = i.dataset.src; else eye.observe(i); });
   },
   redrawAlbum() {
     const d = this.bookOf, now = this.albumNow(); if (!d || d.seen === now) return;
     d.seen = now; const y = d.scrollTop; d.querySelector(".body").innerHTML = this.albumHtml(d.mark); d.scrollTop = y; this.lookOut(d);
   },
-  do_hunt(no) { sound.tap(); this.toast(`Number ${no} is still hiding. Jobs bring more packets!`); },
+  do_hunt(no) { sound.tap(); this.toast(`Number ${no} is still hiding. Jobs bring more packs!`); },
   do_found(no) {
     const al = this.al, c = al && al.by.get(int(no)), a = c && this.st.album.find((x) => x.no === c.no); if (!a) return;
-    sound.tap(); const up = this.top(), html = `<div class="side-by"><div class="flip still">${foundCard(al, c, a, new Set(this.st.album.map((x) => x.no)))}</div><div class="tray duo"><button class="btn go" data-a="sayit:${c.no}">${ic("sound")}Tell me about it</button><button class="btn" data-a="close">Back</button></div></div>`;
+    const st = this.st, play = al.alive && this.cfg.battles !== false && st.battles.left, u = esc(a.uid);
+    sound.tune(c.no); const up = this.top(), html = `<div class="side-by"><div class="flip still">${foundCard(al, c, a, new Set(st.album.map((x) => x.no)))}</div><div class="tray duo"><button class="btn go" data-a="sayit:${c.no}">${ic("sound")}Tell me about it</button>${st.two ? `<button class="btn" data-a="care:${u}">Look after it</button>` : ""}${play ? `<button class="btn" data-a="fight:${u}">Go and battle</button>` : ""}<button class="btn" data-a="close">Back</button></div></div>`;
     if (up && up.card) { up.querySelector(".body").innerHTML = html; up.scrollTop = 0; } else this.dialog(html, "clear").card = true; // on to another of its family
-    say(`${c.say || c.n}!`);
+    say(`${c.n}!`);
   },
   do_sayit(no) {
-    const c = this.al.by.get(int(no)), best = bestAt(this.al, c), n = c.say || c.n; sound.star(2);
-    say([`${n}!`, kindLine(c), best ? `${n} ${best}.` : ""].filter(Boolean).join(" "));
+    const c = this.al.by.get(int(no)), best = bestAt(this.al, c); sound.star(2);
+    say([`${c.n}!`, kindLine(c), best ? `${c.n} ${best}.` : ""].filter(Boolean).join(" "));
   },
 });
 
@@ -3551,12 +4072,12 @@ Object.assign(Page.prototype, {
   },
 
   tab_more() {
-    const st = this.st, c = this.cfg, v = this.vault, name = esc(c.child), al = st.got.album && this.al, files = Object.entries(c.prints || {}).filter(([id]) => BY[id]);
+    const st = this.st, c = this.cfg, v = this.vault, name = esc(c.child), al = st.hasAlbum && this.al, two = st.two, cards = al ? esc(al.name) : "", files = Object.entries(c.prints || {}).filter(([id]) => BY[id]);
     return `<div class="li"><span class="em">⭐</span><span class="lt">${plural(st.stars, "star")} to spend<small>${st.earned} earned altogether, ${plural(st.animals.length, "animal")} hatched${al ? `, ${st.album.length} ${esc(al.name)} found` : ""}</small></span></div>
-      <div class="sec">How it works</div><p style="line-height:1.45;color:var(--soft)">Jobs earn stars, and stars are swapped for rewards. The first egg hatches after ${plural(c.egg_first, "star")} and then one every ${c.egg_every}, counted on stars earned, so spending never costs an animal. Stars are never taken away as a punishment. The only way to remove one is to undo a mistake in the diary.</p>${c.sanctuary === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">Sanctuary: up to three animals a day would like food, a wash or clean teeth. Each gives a heart, or two if ${name} has done the same job that day: brushing teeth (🪥), a bath (🛁), or a plate or pets job (🍽️ 🐾). Every ${c.gift_every} hearts bring something new to put there. Nothing goes wrong if a day is missed, and hearts are never swapped for stars.</p>`}${c.battles === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">Battles: ${c.battles_free} a day${c.battles_per_job ? `, and ${c.battles_per_job === 1 ? "one" : c.battles_per_job} more for each job done` : ""}. They never cost or earn stars. An animal that loses has a nap and is fine again straight away. Playing with someone doesn't use one up, and doesn't count for ribbons or medals.</p>`}
-      ${al ? `<p style="line-height:1.45;color:var(--soft);margin-top:10px">${esc(al.name)}: the first packet comes after ${plural(c.album.first, "star")} and then one every ${c.album.every}, also counted on stars earned. Nothing comes twice. In every hundred, about ${[1, 2, 3, 4].map((r) => [Math.round(al.cards.filter((x) => x.r === r).length / al.cards.length * 100), RARITY[r].n.toLowerCase()]).filter(([n]) => n).map(([n, w]) => `${n} are ${w}`).join(", ")}, and one of every ten packets or so holds something rare.${al.picture ? " Each picture is shown from the website it belongs to once it has been found, and none are kept here." : ""}${al.site ? ` <a href="${esc(al.site)}" target="_blank" rel="noopener noreferrer" style="color:inherit">See them all on the official site</a>.` : ""}</p>` : ""}
+      <div class="sec">How it works</div><p style="line-height:1.45;color:var(--soft)">Jobs earn stars, and stars are swapped for rewards. The first egg hatches after ${plural(c.egg_first, "star")} and then one every ${c.egg_every}, counted on stars earned, so spending never costs an animal. Stars are never taken away as a punishment. The only way to remove one is to undo a mistake in the diary.</p>${c.sanctuary === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">${two ? `There are two sanctuaries, one for the animals and one for the ${cards}, and the page opens on the choice between them. In each, up to three a day would` : "Sanctuary: up to three animals a day would"} like food, a wash or clean teeth. Each gives a heart, or two if ${name} has done the same job that day: brushing teeth (🪥), a bath (🛁), or a plate or pets job (🍽️ 🐾). Every ${c.gift_every} hearts bring something new to put there. Nothing goes wrong if a day is missed, and hearts are never swapped for stars.</p>`}${c.battles === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">Battles: ${c.battles_free} a day${c.battles_per_job ? `, and ${c.battles_per_job === 1 ? "one" : c.battles_per_job} more for each job done` : ""}${al && al.alive ? `, shared between the animals and the ${cards}. The rules are this page's own` : ""}. They never cost or earn stars. ${al && al.alive ? "Whoever" : "An animal that"} loses has a nap and is fine again straight away. Playing with someone doesn't use one up, and doesn't count for ribbons or medals.</p>`}
+      ${al ? `<p style="line-height:1.45;color:var(--soft);margin-top:10px">${cards}: ${c.album.size > 1 ? `packs of ${["", "", "two", "three", "four", "five"][c.album.size]}` : "one at a time"}, the first after ${plural(c.album.first, "star")} and then one every ${c.album.every}, also counted on stars earned. Nothing comes twice. In every hundred, about ${[1, 2, 3, 4].map((r) => [Math.round(al.cards.filter((x) => x.r === r).length / al.cards.length * 100), RARITY[r].n.toLowerCase()]).filter(([n]) => n).map(([n, w]) => `${n} are ${w}`).join(", ")}.${c.album.size > 1 ? " Every pack holds something better than common, and the last one turned over is the best." : ""}${al.picture ? ` Each picture is shown from the website it belongs to, once it has been found${al.alive ? " or when it comes to visit for a battle" : ""}. It is shown as it is, and none are kept here.` : ""}${al.site ? ` <a href="${esc(al.site)}" target="_blank" rel="noopener noreferrer" style="color:inherit">See them all on the official site</a>.` : ""}</p>` : ""}
       ${files.length ? `<div class="sec">Animals to 3D print</div>${files.map(([id, url]) => `<a class="li pr" href="${esc(url)}" target="_blank" rel="noopener"><span class="mw">${pic(id, 0)}</span><span class="lt">${esc(BY[id].n)}<small>Opens the file to print. Check it over before it's played with.</small></span>${ic("print")}</a>`).join("")}` : ""}
-      <div class="sec">Start fresh</div><p style="line-height:1.45;color:var(--soft);margin-bottom:12px">Clears the stars, the diary, the animals${al ? `, the sanctuary and the ${esc(al.name)}` : " and the sanctuary"}, for when you have finished trying it out. Your jobs and rewards stay.</p>
+      <div class="sec">Start fresh</div><p style="line-height:1.45;color:var(--soft);margin-bottom:12px">Clears the stars, the diary, the animals${two ? `, the ${cards} and both sanctuaries` : al ? `, the sanctuary and the ${cards}` : " and the sanctuary"}, for when you have finished trying it out. Your jobs and rewards stay.</p>
       <button class="btn warn slim" data-a="reset">${v.sure === "reset" ? `Tap again to clear ${name}'s stars` : "Start fresh"}</button>`;
   },
   async do_reset() {
