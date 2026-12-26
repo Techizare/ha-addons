@@ -1,4 +1,4 @@
-/* animal-stars-card  (v1.7.0, December 2026)
+/* animal-stars-card  (v1.7.1, December 2026)
  *
  * A points and rewards page for a child, made for a wall touchscreen and phones.
  * Jobs earn stars, and the child chooses where the stars go. The star shop has everything
@@ -81,7 +81,7 @@
  */
 (() => {
 "use strict";
-const VERSION = "1.7.0";
+const VERSION = "1.7.1";
 
 // ---------- the drawings ----------
 // Every animal stands on y=172 of a 200 x 180 box and faces right. Colours come from
@@ -601,9 +601,10 @@ const foodPic = (k, cls = "") => `<svg class="food ${cls}" viewBox="0 0 120 120"
 const BUBBLE = `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#dff5ff" opacity=".72"/><circle cx="20" cy="20" r="17" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M10 16q3-7 9-8" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/></svg>`;
 const FOAM = `<svg viewBox="0 0 60 60" aria-hidden="true"><g fill="#fff"><circle cx="30" cy="32" r="18"/><circle cx="14" cy="34" r="12"/><circle cx="46" cy="34" r="12"/><circle cx="22" cy="18" r="12"/><circle cx="40" cy="18" r="11"/><circle cx="30" cy="48" r="11"/></g><g fill="#cfeefb"><circle cx="24" cy="30" r="5"/><circle cx="42" cy="38" r="4"/><circle cx="37" cy="20" r="3.6"/><circle cx="16" cy="38" r="3"/></g></svg>`;
 const MUD = `<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M30 6c8-2 10 6 17 7 8 2 9 9 6 15 3 6 2 13-5 15-3 7-9 9-16 6-7 5-15 3-17-5C7 42 3 35 7 29c-3-8 1-14 9-14 2-7 7-10 14-9z" fill="#7a5233" stroke="#f6e6cd" stroke-opacity=".75" stroke-width="3"/><path d="M20 20c5-6 12-6 17-3" stroke="#a97b52" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="38" cy="36" r="4.5" fill="#5f3e25"/><circle cx="25" cy="38" r="3" fill="#5f3e25"/></svg>`;
-// For a card: what shows that it needs a bath, and the paddling pool it has one in. 300 x 110, with the water around the middle.
-const WHIFF = `<svg viewBox="0 0 60 60" aria-hidden="true">${[["#fff", 11], ["#8c9440", 6]].map(([c, w]) => `<path d="M19 53c-10-9 9-14 0-23s9-14 0-23M42 53c-10-9 9-14 0-23s9-14 0-23" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`).join("")}</svg>`;
-const DUST = `<svg viewBox="0 0 60 60" aria-hidden="true"><g fill="#fff"><circle cx="19" cy="34" r="16"/><circle cx="35" cy="26" r="18"/><circle cx="43" cy="40" r="14"/><circle cx="28" cy="44" r="13"/></g><g fill="#b98f5e"><circle cx="19" cy="34" r="13"/><circle cx="35" cy="26" r="15"/><circle cx="43" cy="40" r="11"/><circle cx="28" cy="44" r="10"/></g><g fill="#8f6b43"><circle cx="16" cy="33" r="3.200"/><circle cx="38" cy="37" r="3.600"/><circle cx="33" cy="20" r="2.800"/><circle cx="27" cy="43" r="2.400"/></g></svg>`;
+// For a card: the muddy puddle that it stands in when it needs a bath, 200 x 40, and the paddling pool it has one in, 300 x 110, with
+// the water around the middle. MURK is the mud in that water, which the shower washes away.
+const PUDDLE = `<svg viewBox="0 0 200 40" aria-hidden="true"><path d="M12 22C8 12 34 13 46 8c18-7 34 0 54-3 24-4 42 0 54 4 16 1 34 5 34 14 2 9-20 8-34 12-18 5-34 1-52 3-26 2-44 0-58-4-18-1-31-4-32-12z" fill="#7a5233"/><path d="M26 22c0-7 22-7 34-10 16-4 28 0 42-2 20-2 34 0 44 3 14 1 28 4 28 9 0 6-16 5-28 8-16 3-30 1-44 2-22 1-36 0-48-3-14 0-28-2-28-7z" fill="#94693f"/><path d="M52 18q14-5 30-3M118 27q16 2 30-3" stroke="#b98a5e" stroke-width="3.500" stroke-linecap="round" fill="none"/><ellipse cx="7" cy="31" rx="6" ry="2.600" fill="#7a5233"/><ellipse cx="190" cy="12" rx="7" ry="2.800" fill="#7a5233"/></svg>`;
+const MURK = `<svg class="murk" viewBox="0 0 300 110" aria-hidden="true"><g fill="#7a5233"><path d="M66 66v14a6 6 0 0 0 12 0v-1a4.500 4.500 0 0 1 9 0v10a6 6 0 0 0 12 0V68zM204 70v17a6 6 0 0 0 12 0v-6a4.500 4.500 0 0 1 9 0v2a6 6 0 0 0 12 0V64zM142 72v14a6 6 0 0 0 12 0V72z"/><ellipse cx="150" cy="50" rx="119" ry="30"/></g><ellipse cx="150" cy="53" rx="116" ry="26" fill="#94693f"/><path d="M62 52q12-6 24 0t24 0M190 62q12-6 24 0t24 0M118 70q10-5 20 0t20 0M196 42q9-4 18 0t18 0" stroke="#b98a5e" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M96 63c4-9 16-10 24-5-6 8-16 10-24 5z" fill="#6fae4a"/><path d="M99 63q9-1 17-4" stroke="#4c8733" stroke-width="1.800" stroke-linecap="round" fill="none"/></svg>`;
 const POOL = `<svg class="pool" viewBox="0 0 300 110" aria-hidden="true"><ellipse cx="150" cy="70" rx="149" ry="39" fill="#0b3b22" opacity=".17"/><ellipse cx="150" cy="57" rx="147" ry="43" fill="#ff8f77"/><path d="M3 57c0 24 66 47 147 47s147-23 147-47c0 14-60 34-147 34S3 71 3 57z" fill="#e36a52"/><path d="M17 54a133 36.500 0 0 0 266 0" fill="none" stroke="#fff" stroke-width="12" stroke-dasharray="30 34" stroke-dashoffset="-20"/><ellipse cx="150" cy="50" rx="119" ry="30" fill="#2f9bc8"/><ellipse cx="150" cy="53" rx="116" ry="26" fill="#58bfe6"/><path d="M66 50q12-6 24 0t24 0M186 62q12-6 24 0t24 0M150 40q9-4 18 0t18 0" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".6"/></svg>`;
 const SUDS = `<svg class="suds" viewBox="0 0 300 110" aria-hidden="true"><g fill="#fff">${[[58, 50, 20, 9], [92, 40, 24, 10], [120, 60, 26, 11], [150, 44, 30, 12], [182, 62, 27, 11], [212, 42, 24, 10], [242, 52, 20, 9], [150, 70, 22, 8]].map(([x, y, a, b]) => `<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}"/>`).join("")}</g><g fill="#cfeefb"><circle cx="92" cy="40" r="5"/><circle cx="154" cy="46" r="6"/><circle cx="206" cy="44" r="4"/><circle cx="122" cy="61" r="4"/><circle cx="186" cy="62" r="5"/></g></svg>`;
 const SPONGE = `<path d="M16 46q0-14 14-14h60q14 0 14 14v34q0 14-14 14H30q-14 0-14-14z" fill="#ffd24a"/><path d="M16 66h88v14q0 14-14 14H30q-14 0-14-14z" fill="#f0b028"/><g fill="#e09a1c"><circle cx="36" cy="50" r="6"/><circle cx="58" cy="44" r="4"/><circle cx="80" cy="54" r="7"/><circle cx="50" cy="60" r="4"/><circle cx="92" cy="74" r="4"/><circle cx="40" cy="78" r="5"/><circle cx="68" cy="76" r="6"/></g><g fill="#fff"><circle cx="24" cy="30" r="11"/><circle cx="42" cy="22" r="14"/><circle cx="64" cy="24" r="12"/><circle cx="82" cy="30" r="9"/></g>`;
@@ -1162,17 +1163,16 @@ const wishWord = (op, a) => { if (op === "feed") { const d = dietOf(a); return d
 // On an animal mud is well inside its outline and off its face.
 const mudOf = (a) => places(CARE[a.id].mud).map(([x, y]) => ({ x: x / 200, y: y / 180 }));
 const patch = (x, y, s = 26) => MUD.replace("<svg ", `<svg x="${(x - s / 2).toFixed(1)}" y="${(y - s / 2).toFixed(1)}" width="${s}" height="${s}" `);
-// A card's picture is never drawn on. That it needs a bath shows around it, and so does the foam. These are the parts of it to
-// rub: where each is, what shows beside it until it is clean, and where the foam comes out from behind it (across, down, how wide).
+// A card's picture is never drawn on. When it needs a bath it stands in a muddy puddle, and in the bath the mud is in the water. These are
+// the parts of it to rub: where each is, and where the foam comes out from behind it (across, down, how wide).
 const PARTS = [
-  { at: [.27, .24], sign: [-.03, .1, "w"], foam: [[.27, .25, .44], [.1, .17, .32], [.26, .03, .27]] }, { at: [.5, .17], sign: [.5, -.13, "w"], foam: [[.5, .2, .42], [.5, -.03, .31]] }, { at: [.73, .24], sign: [1.03, .1, "w"], foam: [[.73, .25, .44], [.74, .03, .27], [.9, .17, .32]] },
-  { at: [.2, .52], sign: [-.14, .47, "d"], foam: [[.25, .55, .46], [.01, .43, .33], [.02, .66, .3]] }, { at: [.5, .5], sign: [.25, -.11, "d"], foam: [[.5, .5, .5], [.38, .01, .26], [.62, .01, .26]] }, { at: [.8, .52], sign: [1.14, .47, "d"], foam: [[.75, .55, .46], [.99, .43, .33], [.98, .66, .3]] },
-  { at: [.3, .8], sign: [-.13, .8, "w"], foam: [[.33, .8, .44], [.09, .86, .35], [.31, .98, .27]] }, { at: [.7, .8], sign: [1.13, .8, "w"], foam: [[.67, .8, .44], [.91, .86, .35], [.69, .98, .27]] },
+  { at: [.27, .24], foam: [[.27, .25, .44], [.1, .17, .32], [.26, .03, .27]] }, { at: [.5, .17], foam: [[.5, .2, .42], [.5, -.03, .31]] }, { at: [.73, .24], foam: [[.73, .25, .44], [.74, .03, .27], [.9, .17, .32]] },
+  { at: [.2, .52], foam: [[.25, .55, .46], [.01, .43, .33], [.02, .66, .3]] }, { at: [.5, .5], foam: [[.5, .5, .5], [.38, .01, .26], [.62, .01, .26]] }, { at: [.8, .52], foam: [[.75, .55, .46], [.99, .43, .33], [.98, .66, .3]] },
+  { at: [.3, .8], foam: [[.33, .8, .44], [.09, .86, .35], [.31, .98, .27]] }, { at: [.7, .8], foam: [[.67, .8, .44], [.91, .86, .35], [.69, .98, .27]] },
 ];
-const sign = (p, w = .2, i = 0) => `<i class="sg" data-p="${i}" style="left:${(p.sign[0] * 100).toFixed(1)}%;top:${(p.sign[1] * 100).toFixed(1)}%;width:${w * 100}%">${p.sign[2] === "w" ? WHIFF : DUST}</i>`;
-// The whole bath, for the layer behind a picture: the pool, the foam that is still to come, and the signs.
-const BATH = () => POOL + SUDS + PARTS.map((p, n) => p.foam.map(([x, y, w], i) => `<i class="fo" data-p="${n}" style="left:${(x * 100).toFixed(1)}%;top:${(y * 100).toFixed(1)}%;width:${(w * 100).toFixed(1)}%"><b style="rotate:${Math.round(x * 90 + i * 50)}deg">${FOAM}</b></i>`).join("")).join("") + PARTS.map((p, n) => sign(p, .2, n)).join("");
-const muddy = (a, html) => (a.c ? html.replace('<i class="sh"></i>', `$&<span class="signs">${[0, 2, 3, 5].map((i) => sign(PARTS[i], .24)).join("")}</span>`)
+// The whole bath, for the layer behind a picture: the pool, the mud in the water, and the foam that is still to come.
+const BATH = () => POOL + MURK + SUDS + PARTS.map((p, n) => p.foam.map(([x, y, w], i) => `<i class="fo" data-p="${n}" style="left:${(x * 100).toFixed(1)}%;top:${(y * 100).toFixed(1)}%;width:${(w * 100).toFixed(1)}%"><b style="rotate:${Math.round(x * 90 + i * 50)}deg">${FOAM}</b></i>`).join("")).join("");
+const muddy = (a, html) => (a.c ? html.replace('<i class="sh"></i>', `$&<i class="pud">${PUDDLE}</i>`)
   : html.replace(/<\/svg>$/, places(CARE[a.id].mud).map(([x, y]) => patch(x, y)).join("") + "</svg>"));
 
 // ---------- teeth ----------
@@ -2241,7 +2241,7 @@ const HAVEN_STYLE = `
 .tour{position:absolute;inset:0;z-index:4000;background:rgba(18,40,30,.55);display:grid;place-items:center;padding:calc(12px + var(--st)) 12px calc(12px + var(--sb));touch-action:auto}
 .tc{position:relative;width:min(100%,760px);max-height:100%;grid-template-columns:minmax(0,1fr);background:var(--card);color:var(--ink);border-radius:30px;padding:12px;display:grid;gap:12px;box-shadow:0 8px 0 rgba(10,30,20,.3)}
 .ts{position:relative;width:100%;aspect-ratio:16/9;border-radius:22px;overflow:hidden;background:linear-gradient(#8fdcf0,#ffe9b8 56%,#5dbb63 56%,#3e9a50);container-type:size}
-.ts>*{position:absolute}.ts .an,.ts .food,.ts .tl,.ts .th,.ts .hand{width:100%;height:auto;overflow:visible}.ts .hd{width:15%;z-index:9}
+.ts>*{position:absolute}.ts .rain,.ts .late{opacity:0}.ts .unlit .hh{opacity:.2}.ts .an,.ts .food,.ts .tl,.ts .th,.ts .hand{width:100%;height:auto;overflow:visible}.ts .hd{width:15%;z-index:9}
 .tc p{font-size:21px;font-weight:600;line-height:1.25;text-align:center;min-height:2.5em;display:grid;place-items:center;text-wrap:balance;padding:0 6px}
 .tn{display:flex;align-items:center;justify-content:space-between;gap:12px}.tn .dots{margin:0;gap:9px}.tn .dots i{width:13px;height:13px}
 .tn .btn{min-width:0;flex:0 1 96px;min-height:62px;font-size:30px;justify-content:center}.tn .btn.go{flex:0 1 190px}
@@ -2363,10 +2363,10 @@ const WORLDS_STYLE = `
 .figure{position:relative;display:block;aspect-ratio:1}.figure .photo{position:absolute;inset:0}
 .figure .sh{position:absolute;left:15%;right:15%;bottom:2%;height:9%;border-radius:50%;background:#0b3b22;opacity:.2}.fr .figure .sh,.pet .figure .sh{display:none}
 .pet.card{transform:translate(-50%,-95%)}.pet.card:before{left:15%;right:15%;height:9%;bottom:2%;opacity:.2}.care-v.card .shade,.fr.card .shade{left:13%;right:13%;bottom:1%;height:10%;opacity:.18}
-/* what shows around it when it needs a bath, and the bath itself, all behind it */
-.signs{position:absolute;inset:0}.signs i,.beneath>i{position:absolute;transform:translate(-50%,-50%)}.signs svg,.beneath svg{display:block;width:100%;height:auto;overflow:visible}
-.beneath{position:absolute;inset:0;z-index:0;pointer-events:none}.beneath .pool,.beneath .suds{position:absolute;left:-17%;width:134%;bottom:-25%}.suds{opacity:0;transition:opacity .4s}
-.beneath .fo{transform:translate(-50%,-50%) scale(0);transition:transform .4s cubic-bezier(.3,1.5,.5,1),opacity .4s}.fo b{display:block}.sg{transition:opacity .3s}
+/* the puddle it stands in when it needs a bath, and the bath itself, all behind it */
+.pud{position:absolute;left:-17%;width:134%;bottom:-7%}.beneath>i{position:absolute;transform:translate(-50%,-50%)}.pud svg,.beneath svg{display:block;width:100%;height:auto;overflow:visible}
+.beneath{position:absolute;inset:0;z-index:0;pointer-events:none}.beneath .pool,.beneath .murk,.beneath .suds{position:absolute;left:-17%;width:134%;bottom:-25%}.murk,.suds{transition:opacity .4s}.suds{opacity:0}
+.beneath .fo{transform:translate(-50%,-50%) scale(0);transition:transform .4s cubic-bezier(.3,1.5,.5,1),opacity .4s}.fo b{display:block}.beneath .muck{transform:none;background:#7a5233;width:12px;height:19px}
 
 /* the first choice */
 .gate-v{position:relative;height:100%;display:flex;flex-direction:column;gap:12px;padding:calc(12px + var(--st)) calc(12px + var(--sr)) calc(14px + var(--sb)) calc(12px + var(--sl));background:linear-gradient(#8fdcf0,#fff1cf);color:#21382f}
@@ -3715,20 +3715,29 @@ Object.assign(Page.prototype, {
       done: () => { this.note("Now rinse off the bubbles."); this.rinse(marks, (m) => { if (m.n) return void (m.foam.style.opacity = .55); const e = m.foam; if (calm()) return e.remove(); e.animate([{ translate: "0 0", opacity: .6 }, { translate: "0 60px", opacity: 0 }], { duration: 420, easing: "ease-in" }).onfinish = () => e.remove(); }, marks.slice(0, 5)); } });
     this.note(`${a.name} is all muddy! Rub it off.`);
   },
-  // A picture has its bath in a paddling pool. It is rubbed all over, and foam comes out from behind it until it is up to its ears.
-  // The picture itself is left as it is: everything is in a layer behind it.
+  // A picture has its bath in a paddling pool. It is rubbed all over: mud runs off into the water, and foam comes out from behind it
+  // until it is up to its ears. The shower takes the foam off and leaves the water clear. The picture itself is left as it is:
+  // everything is in a layer behind it.
   bath() {
     const h = this.hv, a = h.pet, u = this.beneath(); h.el.classList.add("op-wash");
     u.innerHTML = BATH();
-    const pool = u.querySelector(".pool"), signs = [...u.querySelectorAll(".sg")], marks = PARTS.map((p, i) => ({ x: p.at[0], y: p.at[1], n: 3, run: 0, sign: signs[i], foam: [...u.querySelectorAll(`.fo[data-p="${i}"]`)] }));
-    move(pool, [{ transform: "translateY(30%) scale(.6)", opacity: 0 }, { transform: "scale(1.03)", opacity: 1, offset: .7 }, { transform: "none" }], 420); sound.play("splash", { gain: .7 }); signs.forEach((e, i) => setTimeout(() => pop(e.firstElementChild), 160 + i * 70));
+    const [pool, murk, suds] = u.children, marks = PARTS.map((p, i) => ({ x: p.at[0], y: p.at[1], n: 3, run: 0, foam: [...u.querySelectorAll(`.fo[data-p="${i}"]`)] }));
+    for (const e of [pool, murk]) move(e, [{ transform: "translateY(30%) scale(.6)", opacity: 0 }, { transform: "scale(1.03)", opacity: 1, offset: .7 }, { transform: "none" }], 420); sound.play("splash", { gain: .7 });
     this.rubbing({ box: h.el.querySelector(".face"), marks, tool: SPONGE, name: "Sponge", grip: [.5, .5], reach: .2, falls: false, noise: "foam",
-      rubbed: (m) => { m.sign.style.opacity = m.n / 3; m.foam.forEach((e) => { e.style.transform = `translate(-50%,-50%) scale(${[1, .74, .42][m.n]})`; }); if (!m.n) { sound.play("pop"); m.foam.forEach((e) => wobble(e.firstElementChild, 10)); } },
-      done: () => { this.note("So many bubbles! Now rinse them off."); const suds = u.querySelector(".suds"); this.rinse(marks, (m) => {
+      rubbed: (m) => { this.runoff(m); m.foam.forEach((e) => { e.style.transform = `translate(-50%,-50%) scale(${[1, .74, .42][m.n]})`; }); if (!m.n) { sound.play("pop"); m.foam.forEach((e) => wobble(e.firstElementChild, 10)); } },
+      done: () => { this.note("So many bubbles! Now rinse them off."); let left = marks.length * 2; this.rinse(marks, (m) => {
         m.foam.forEach((e) => { e.style.transform = m.n ? "translate(-50%,-50%) scale(.72)" : `translate(-50%,${Math.round((1 - e.offsetTop / u.offsetHeight) * u.offsetHeight / e.offsetWidth * 100)}%) scale(.4)`; e.style.opacity = m.n ? 1 : 0; });
-        suds.style.opacity = Math.min(1, +suds.style.opacity + .16);
+        murk.style.opacity = --left / (marks.length * 2); suds.style.opacity = Math.min(1, +suds.style.opacity + .16);
       }, [[-.07, .2], [1.07, .14], [.5, -.1], [-.1, .62], [1.1, .56]].map(([x, y]) => ({ x, y }))); } });
-    this.note(`${a.name} would love a bath! Rub all over.`);
+    this.note(`${a.name} has been playing in the mud! Rub all over.`);
+  },
+  // Drops of mud fall into the water, more to the side than the part that is being rubbed, so that they can be seen.
+  runoff(m) {
+    if (calm()) return; const u = this.beneath();
+    for (let i = 0; i < 3; i++) {
+      const d = document.createElement("i"), x = m.x * 1.6 - .3 + (Math.random() - .5) * .3, y = m.y + Math.random() * .12; d.className = "drip muck"; d.style.left = x * 100 + "%"; d.style.top = y * 100 + "%"; u.append(d);
+      d.animate([{ transform: "scale(.3)" }, { transform: "none", offset: .3, easing: "ease-in" }, { transform: `translateY(${(1.04 - y) * u.offsetHeight}px)`, opacity: .8 }], { duration: 640 - y * 260, delay: i * 70, fill: "backwards" }).onfinish = () => d.remove();
+    }
   },
   // The shower takes the foam off. off says what happens to it at each mark, and shine is where it sparkles afterwards.
   rinse(was, off, shine) {
@@ -3818,19 +3827,19 @@ const TOURS = {
         film: async (ts, $) => { const to = [66 - 82, 28 - 76]; await glide(ts, $(".hd"), [[0, 0], [...to, 1, .6], [...to, .84, .75], [...to, 1]], 1900); hop($(".th1"), 10); hop($(".an"), 14); await wait(900); } },
       { say: "Give them the food in the bubble. Drag it, or just tap it.", art: put(4, y0 + 4, w, me) + put(52, 6, 14, thought(foodPic(c.eats))) + foods.map((_, i) => put(56 + i * 14.5, 66, 12.5, tile())).join("") + foods.map((f, i) => put(57.3 + i * 14.5, 68.4, 9.9, foodPic(f), "f" + i)).join("") + hand(76, 82),
         film: async (ts, $) => { const to = [mouth[0] - 10 - 76.8, mouth[1] + 4 - 77]; $(".f1").style.opacity = 1; await glide(ts, $(".hd"), [[0, 0], [-2, -4, .85]], 700); await Promise.all([glide(ts, $(".hd"), [[-2, -4, .85], [to[0] - 1, to[1] + 2, .85]], 1300), glide(ts, $(".f1"), [[0, 0], [to[0], to[1], .8]], 1300)]); $(".f1").style.opacity = 0; hop($(".an"), 10); await wait(900); glide(ts, $(".f1"), [[0, 0], [0, 0]], 1); $(".f1").style.opacity = 1; await wait(200); } },
-      { say: "Rub off the mud with the sponge. Then rinse with the shower.", art: put(26, y0, w, me) + mud.map(([x, y], i) => put(26 + (x - 14) / 200 * w, y0 + (y - 14) / 180 * H, 7, MUD, "m" + i) + put(26 + (x - 17) / 200 * w, y0 + (y - 17) / 180 * H, 8.4, FOAM, "o" + i)).join("") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "sh") + hand(82, 60),
+      { say: "Rub off the mud with the sponge. Then rinse with the shower.", art: put(26, y0, w, me) + mud.map(([x, y], i) => put(26 + (x - 14) / 200 * w, y0 + (y - 14) / 180 * H, 7, MUD, "m" + i) + put(26 + (x - 17) / 200 * w, y0 + (y - 17) / 180 * H, 8.4, FOAM, "late o" + i)).join("") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "rain") + hand(82, 60),
         film: async (ts, $) => {
-          const go = mud.map(([x, y]) => [26 + x / 200 * w - 83, y0 + y / 180 * H - 52]), show = (q, v) => { const e = $(q); if (e) e.style.opacity = v; }; mud.forEach((_, i) => { show(".m" + i, 1); show(".o" + i, 0); }); show(".sp", 1); show(".sh", 0);
+          const go = mud.map(([x, y]) => [26 + x / 200 * w - 83, y0 + y / 180 * H - 52]), show = (q, v) => { const e = $(q); if (e) e.style.opacity = v; }; mud.forEach((_, i) => { show(".m" + i, 1); show(".o" + i, 0); }); show(".sp", 1); show(".rain", 0);
           const stops = [[0, 0], ...go.flatMap(([x, y]) => [[x - 3, y], [x + 3, y - 2], [x, y]]), [0, 0]]; go.forEach((_, i) => setTimeout(() => { show(".m" + i, 0); show(".o" + i, .9); if ($(".o" + i)) pop($(".o" + i)); }, 3400 * ((i * 3 + 3) / (stops.length - 1))));
           await Promise.all([glide(ts, $(".sp"), stops, 3400), glide(ts, $(".hd"), stops, 3400)]); await wait(300);
-          show(".sp", 0); show(".sh", 1); const by = [...mud.keys()].sort((a, b) => mud[a][0] - mud[b][0]), rinse = [[0, 0], [26 + w * .8 - 84, -20], [26 + w * .1 - 84, -20], [0, 0]]; by.reverse().forEach((i, n) => setTimeout(() => { const e = $(".o" + i); if (e && e.style.opacity > 0) { move(e, [{ transform: "none", opacity: .9 }, { transform: "translateY(26px)", opacity: 0 }], 380); e.style.opacity = 0; } }, 900 + n * 260));
-          await Promise.all([glide(ts, $(".sh"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(700); } },
+          show(".sp", 0); show(".rain", 1); const by = [...mud.keys()].sort((a, b) => mud[a][0] - mud[b][0]), rinse = [[0, 0], [26 + w * .8 - 84, -20], [26 + w * .1 - 84, -20], [0, 0]]; by.reverse().forEach((i, n) => setTimeout(() => { const e = $(".o" + i); if (e && e.style.opacity > 0) { move(e, [{ transform: "none", opacity: .9 }, { transform: "translateY(26px)", opacity: 0 }], 380); e.style.opacity = 0; } }, 900 + n * 260));
+          await Promise.all([glide(ts, $(".rain"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(700); } },
       { say: beaky(a) ? "Polish the beak until it shines. Birds have no teeth!" : "Brush every tooth until it shines.", art: `<div style="left:20%;top:9%;width:60%;height:80%;border-radius:9%/12%;overflow:hidden;border:1.2cqw solid #9adcf5"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;--a:${k[0]};--b:${k[1]};--c:${k[2]};--d:${k[3]}" aria-hidden="true">${m.art}</svg></div>` + m.at.map(([x, y], i) => put(21.2 + x / 400 * 57.6 - 3.4, 11.1 + y / 300 * 75.8 - 6, 6.8, bugPic(i), "g" + i)).join("") + put(80, 50, 17, tool(BRUSH), "br"),
         film: async (ts, $) => {
           const all = ts.querySelectorAll(".film"), at = m.at.map(([x, y]) => [21.2 + x / 400 * 57.6 - 84.5, 11.1 + y / 300 * 75.8 - 57]), stops = [[0, 0], ...at.flatMap(([x, y]) => [[x - 1.5, y + 1], [x + 1.5, y]]), [0, 0]]; all.forEach((f) => { f.style.opacity = .9; }); m.at.forEach((_, i) => { $(".g" + i).style.opacity = 1; });
           m.at.forEach((_, i) => setTimeout(() => { const e = $(".g" + i); if (!e) return; move(e, [{ transform: "none", opacity: 1 }, { transform: `translate(${i % 2 ? 30 : -30}px,-40px) rotate(120deg)`, opacity: 0 }], 420); e.style.opacity = 0; if (all[i]) all[i].style.opacity = 0; }, 3600 * ((i * 2 + 2) / (stops.length - 1))));
           await glide(ts, $(".br"), stops, 3600); await wait(900); } },
-      { say: "Happy animals give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 10, 44, heartsRow(p.cfg.gift_every)) + put(52, 3, 15, GIFT, "gi") + put(7, 34, 34, me) + put(48, 28, 36, thingPic("apple"), "tr") + hand(84, 78),
+      { say: "Happy animals give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 10, 44, heartsRow(p.cfg.gift_every), "unlit") + put(52, 3, 15, GIFT, "gi") + put(7, 34, 34, me) + put(48, 28, 36, thingPic("apple"), "late tr") + hand(84, 78),
         film: async (ts, $) => {
           const hs = [...ts.querySelectorAll(".hh")]; hs.forEach((e) => { e.style.opacity = .2; }); $(".tr").style.opacity = 0;
           hop($(".an"), 16); for (const e of hs) { e.style.opacity = 1; pop(e); await wait(230); } wobble($(".gi"), 12); await glide(ts, $(".hd"), [[0, 0], [58 - 84, 20 - 78, 1, .7], [58 - 84, 20 - 78, .82, .85], [58 - 84, 20 - 78]], 1500);
@@ -3845,15 +3854,15 @@ const TOURS = {
         film: async (ts, $) => { const to = [56 - 82, 28 - 76]; await glide(ts, $(".hd"), [[0, 0], [...to, 1, .6], [...to, .84, .75], [...to, 1]], 1900); hop($(".th1"), 10); hop($(".an"), 14); await wait(900); } },
       { say: "Find the fruit in the bubble, and put it in the bowl.", art: put(x0, y0 - 8, w, me) + put(x0 + w / 2 - 10, y0 + H - 7, 20, DISH) + put(45, 4, 14, thought(d.pic(d.want))) + foods.map((_, i) => put(56 + i * 14.5, 66, 12.5, tile())).join("") + foods.map((f, i) => put(57.3 + i * 14.5, 68.4, 9.9, d.pic(f), "f" + i)).join("") + hand(76, 82),
         film: async (ts, $) => { const to = [x0 + w / 2 - 5 - 71.8, y0 + H - 13 - 68.4]; $(".f1").style.opacity = 1; await glide(ts, $(".hd"), [[0, 0], [-2, -4, .85]], 700); await Promise.all([glide(ts, $(".hd"), [[-2, -4, .85], [to[0] - 1, to[1] + 2, .85]], 1300), glide(ts, $(".f1"), [[0, 0], [to[0], to[1], .8]], 1300)]); $(".f1").style.opacity = 0; hop($(".an"), 10); await wait(900); glide(ts, $(".f1"), [[0, 0], [0, 0]], 1); $(".f1").style.opacity = 1; await wait(200); } },
-      { say: "Bath time! Rub all over with the sponge. Then rinse off the bubbles.", art: put(X, Y, W, `<div class="beneath">${BATH()}</div><div style="position:relative">${me}</div>`, "tub") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "sh") + hand(82, 60),
+      { say: "Bath time! Rub all over with the sponge. Then rinse off the bubbles.", art: put(X, Y, W, `<div class="beneath">${BATH()}</div><div style="position:relative">${me}</div>`, "tub") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "rain") + hand(82, 60),
         film: async (ts, $) => {
           const go = [2, 1, 0, 3, 4, 5, 7, 6], at = go.map((i) => [X + PARTS[i].at[0] * W - 83, Y + PARTS[i].at[1] * h2 - 52]), show = (q, v) => { const e = $(q); if (e) e.style.opacity = v; }, all = (i, q) => ts.querySelectorAll(`${q}[data-p="${i}"]`), big = (e, k) => { e.style.transform = `translate(-50%,-50%) scale(${k})`; };
-          PARTS.forEach((_, i) => { all(i, ".sg").forEach((e) => { e.style.opacity = 1; }); all(i, ".fo").forEach((e) => { e.style.opacity = 1; big(e, 0); }); }); show(".sp", 1); show(".sh", 0);
-          const stops = [[0, 0], ...at.flatMap(([x, y]) => [[x - 2, y], [x + 2, y - 1]]), [0, 0]]; go.forEach((i, n) => setTimeout(() => { all(i, ".sg").forEach((e) => { e.style.opacity = 0; }); all(i, ".fo").forEach((e) => big(e, 1)); }, 3800 * ((n * 2 + 2) / (stops.length - 1))));
+          PARTS.forEach((_, i) => all(i, ".fo").forEach((e) => { e.style.opacity = 1; big(e, 0); })); show(".murk", 1); show(".sp", 1); show(".rain", 0);
+          const stops = [[0, 0], ...at.flatMap(([x, y]) => [[x - 2, y], [x + 2, y - 1]]), [0, 0]]; go.forEach((i, n) => setTimeout(() => all(i, ".fo").forEach((e) => big(e, 1)), 3800 * ((n * 2 + 2) / (stops.length - 1))));
           await Promise.all([glide(ts, $(".sp"), stops, 3800), glide(ts, $(".hd"), stops, 3800)]); await wait(300);
-          show(".sp", 0); show(".sh", 1); const rinse = [[0, 0], [X + W * .9 - 84, -30], [X + W * .1 - 84, -30], [0, 0]]; [5, 2, 7, 1, 4, 6, 0, 3].forEach((i, n) => setTimeout(() => all(i, ".fo").forEach((e) => { e.style.opacity = 0; big(e, .5); }), 700 + n * 180));
-          await Promise.all([glide(ts, $(".sh"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(900); } },
-      { say: "Happy ones give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 8, 44, heartsRow(p.cfg.gift_every)) + put(52, 3, 15, GIFT, "gi") + put(10, 34, 28, me) + put(48, 28, 36, thingPic(side.first[0]), "tr") + hand(84, 78),
+          show(".sp", 0); show(".rain", 1); const rinse = [[0, 0], [X + W * .9 - 84, -30], [X + W * .1 - 84, -30], [0, 0]]; [5, 2, 7, 1, 4, 6, 0, 3].forEach((i, n) => setTimeout(() => { all(i, ".fo").forEach((e) => { e.style.opacity = 0; big(e, .5); }); show(".murk", 1 - (n + 1) / 8); }, 700 + n * 180));
+          await Promise.all([glide(ts, $(".rain"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(900); } },
+      { say: "Happy ones give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 8, 44, heartsRow(p.cfg.gift_every), "unlit") + put(52, 3, 15, GIFT, "gi") + put(10, 34, 28, me) + put(48, 28, 36, thingPic(side.first[0]), "late tr") + hand(84, 78),
         film: async (ts, $) => {
           const hs = [...ts.querySelectorAll(".hh")]; hs.forEach((e) => { e.style.opacity = .2; }); $(".tr").style.opacity = 0;
           hop($(".an"), 16); for (const e of hs) { e.style.opacity = 1; pop(e); await wait(230); } wobble($(".gi"), 12); await glide(ts, $(".hd"), [[0, 0], [58 - 84, 20 - 78, 1, .7], [58 - 84, 20 - 78, .82, .85], [58 - 84, 20 - 78]], 1500);
@@ -3861,7 +3870,7 @@ const TOURS = {
     ];
   },
   battle: (p) => {
-    const g = p.arena, side = g.side, f = g.foe, own = [...side.list].reverse(), a = side.cardy ? own.find((x) => x.id !== f.id) || own[0] : p.st.buddy, wide = side.cardy ? 28 : 36, turned = (t) => (f.c ? t : `<div style="transform:scaleX(-1)">${t}</div>`), me = put(side.cardy ? 9 : 5, 24, wide, faceOf(a), "me1"), it = put(side.cardy ? 63 : 59, 24, wide, turned(faceOf(f)), "it1");
+    const g = p.arena, side = g.side, f = g.foe, own = [...side.list].reverse(), a = side.cardy ? own.find((x) => x.id !== f.id) || own[0] : p.st.buddy, wide = side.cardy ? 28 : 36, turned = (t) => (f.c ? t : `<div style="transform:scaleX(-1)">${t}</div>`), me = put(side.cardy ? 9 : 5, 24, wide, faceOf(a), "me1"), it = put(side.cardy ? 63 : 59, 24, wide, turned(faceOf(f)), "it1"), high = put(8, 8, wide - 4, faceOf(a), "me1") + put(side.cardy ? 63 : 59, 8, wide - 4, turned(faceOf(f)), "it1"); // higher up, with room for buttons under them
     const big = (m, x, y, w = 13, cls = "") => put(x, y, w, `<div style="aspect-ratio:1;border-radius:26%;background:${MOVES[m].c[0]};color:#fff;display:grid;place-items:center;box-shadow:0 4px 0 ${MOVES[m].c[1]}"><div style="width:70%">${moveIcon(m)}</div></div>`, cls);
     const strong = put(47, 5, 14, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1), "th1");
     return [
@@ -3873,9 +3882,9 @@ const TOURS = {
         film: async (ts, $) => { pop($(".th1")); await wait(300); await glide(ts, $(".hd"), [[0, 0], [54 - 78, 28 - 78, 1, .65], [54 - 78, 28 - 78, .86, .8], [54 - 78, 28 - 78]], 1700); hop($(".th1"), 10); await wait(900); } },
       { say: "Fast beats strong. Clever beats fast. Strong beats clever.", art: [1, 2, 0].map((m, i) => big(m, 22, 6 + i * 31, 14, "a" + i) + put(41, 15 + i * 31, 18, `<div style="text-align:center;font-weight:700;font-size:4.4cqw;color:#21382f;background:rgba(255,255,255,.88);border-radius:99px">beats</div>`) + big(beatenMove(m), 64, 6 + i * 31, 14, "b" + i)).join(""),
         film: async (ts, $) => { for (const i of [0, 1, 2]) { const x = $(".a" + i), y = $(".b" + i); if (!x) return; hop(x, 14); await wait(420); move(y, [{ transform: "none" }, { transform: "rotate(-14deg) scale(.7)", opacity: .45, offset: .5 }, { transform: "none", opacity: 1 }], 1100); await wait(1500); } } },
-      { say: "So press the one that beats it!", art: put(side.cardy ? 63 : 59, 8, wide - 4, turned(faceOf(f)), "it1") + put(46, 5, 13, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1)) + put(8, 8, wide - 4, faceOf(a), "me1") + [0, 1, 2].map((m) => big(m, 22 + m * 21, 68, 14, "k" + m)).join("") + hand(82, 84),
+      { say: "So press the one that beats it!", art: high + put(46, 5, 13, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1)) + [0, 1, 2].map((m) => big(m, 22 + m * 21, 68, 14, "k" + m)).join("") + hand(82, 84),
         film: async (ts, $) => { await glide(ts, $(".hd"), [[0, 0], [48 - 82, 80 - 84, 1, .7], [48 - 82, 80 - 84, .82, .85], [48 - 82, 80 - 84]], 1600); hop($(".k1"), 10); glide(ts, $(".me1"), [[0, 0], [22, 0, 1.04, .45], [16, 0, 1, .55], [0, 0]], 1100); await wait(480); shake($(".it1")); await wait(1500); } },
-      { say: "After three turns your special lights up. It always works!", art: me + it + put(38, 66, 24, `<div class="sp1" style="border-radius:20px;background:rgba(255,255,255,.7);padding:6% 10%;display:grid;gap:8px;justify-items:center;color:#3b2a00;box-shadow:0 4px 0 rgba(20,50,30,.2)"><div style="width:44%">${kindIcon(spOf(a).kind).replace("<svg ", '<svg style="width:100%;height:auto" ')}</div><span class="pips">${"<i></i>".repeat(3)}</span></div>`) + hand(80, 82),
+      { say: "After three turns your special lights up. It always works!", art: high + put(38, 66, 24, `<div class="sp1" style="border-radius:20px;background:rgba(255,255,255,.7);padding:6% 10%;display:grid;gap:8px;justify-items:center;color:#3b2a00;box-shadow:0 4px 0 rgba(20,50,30,.2)"><div style="width:44%">${kindIcon(spOf(a).kind).replace("<svg ", '<svg style="width:100%;height:auto" ')}</div><span class="pips">${"<i></i>".repeat(3)}</span></div>`) + hand(80, 82),
         film: async (ts, $) => { const b = $(".sp1"), d = [...ts.querySelectorAll(".pips i")]; b.style.background = "rgba(255,255,255,.7)"; d.forEach((i) => { i.style.background = ""; }); for (const i of d) { await wait(420); i.style.background = "#b8660a"; pop(i); } b.style.background = "linear-gradient(#ffe07a,#ffb62e)"; wobble(b, 4); await glide(ts, $(".hd"), [[0, 0], [52 - 80, 82 - 82, 1, .7], [52 - 80, 82 - 82, .82, .85], [52 - 80, 82 - 82]], 1400); hop($(".me1"), 16); shake($(".it1")); await wait(1300); } },
     ];
   },
@@ -3889,7 +3898,7 @@ Object.assign(Page.prototype, {
     box.append(t.el); pop(t.el.firstElementChild); this.tourShow();
   },
   async tourShow() {
-    const t = this.touring, s = t.steps[t.i], n = t.turn = (t.turn || 0) + 1, last = t.i === t.steps.length - 1, ts = t.el.querySelector(".ts"), $ = (q) => ts.querySelector(q), live = () => this.touring === t && t.turn === n && t.el.isConnected;
+    const t = this.touring, s = t.steps[t.i], n = t.turn = (t.turn || 0) + 1, last = t.i === t.steps.length - 1, ts = t.el.querySelector(".ts"), live = () => this.touring === t && t.turn === n && t.el.isConnected, $ = (q) => (live() ? ts.querySelector(q) : null); // a film that has been left finds nothing to move in the next step
     ts.innerHTML = s.art; t.el.querySelector("p").textContent = s.say; t.el.querySelectorAll(".dots i").forEach((d, i) => d.classList.toggle("f", i <= t.i));
     const [back, , go] = t.el.querySelector(".tn").children; back.style.visibility = t.i ? "" : "hidden"; go.innerHTML = last ? ic("ok") : ic("back").replace("<svg ", '<svg style="transform:scaleX(-1)" '); go.setAttribute("aria-label", last ? "Let's play" : "Next");
     for (let i = 0; i < 3; i++) { await wait(450); if (!live()) return; try { await s.film(ts, $); } catch (e) { if (live()) console.warn("animal-stars", e); return; } if (!live()) return; }
