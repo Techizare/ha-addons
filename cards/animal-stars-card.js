@@ -1,16 +1,19 @@
-/* animal-stars-card  (v1.5, December 2026)
+/* animal-stars-card  (v1.7.1, December 2026)
  *
  * A points and rewards page for a child, made for a wall touchscreen and phones.
- * Jobs earn stars. Stars are swapped for rewards. Every star ever earned also
- * warms an egg, and each egg hatches an animal to collect, with its own rarity,
- * strengths and weaknesses. Spending stars never costs the child an animal.
+ * Jobs earn stars, and the child chooses where the stars go. The star shop has everything
+ * they can be swapped for side by side: an egg, which hatches an animal to collect, with its
+ * own rarity, strengths and weaknesses, and the rewards that grown-ups have thought of. Each
+ * star is used once. One thing at a time can be saved for, and only that one fills up.
  * The animals live in a sanctuary, where the child feeds, washes and brushes the teeth
  * of up to three a day. That earns hearts, and hearts turn into trees, ponds and nests.
  * They can also have friendly battles, against a visitor or with someone else on the
  * same screen: a few a day, and one more for every job done. Hearts and battles never
  * touch the stars, and no animal is ever sad, ill or lost.
- * There can also be an album, filled one card at a time from packets that stars bring.
- * What the cards are is not in this file: it comes from a list on the house's own server.
+ * There can also be an album, filled from packs, a few cards in each. A pack is one more
+ * thing in the star shop. What the cards are is not in this file: it comes from a list on
+ * the house's own server. If the list says how, the cards have a sanctuary of their own and
+ * can battle as well. Then the page opens on a choice between the two.
  *
  *   type: custom:animal-stars-card      the whole page (best as a panel view)
  *   child: Sam                          the only setting that is needed
@@ -20,19 +23,19 @@
  *   page: /home-hub/sam                 where a tap goes
  *
  * Optional: prefix (the child's name in lower case, used to find the entities
- * below), home (adds a home button that goes there), egg_first (stars for the
- * first egg, 5), egg_every (stars for each egg after that, 20), voice (one of Home
- * Assistant's speech engines, such as tts.piper, to read the lines aloud; without
- * it the screen's own voice is used, if it has one that works without the internet), theme (the entity
- * whose state names a season, for party hats), prints (a map of animal id to the
- * address of its 3D print file, listed for grown-ups), battles (false leaves them
- * out), battles_free (how many a day, 1), battles_per_job (how many more for each job
- * done, 1), battle_level (1 to 3 keeps it there; left out, it grows with the wins),
- * sanctuary (false leaves it out), gift_every (hearts for each new thing in it, 6; the
- * script has the same number), album ({list: where its cards are listed, such as
- * /local/sam-album.json, first: stars for the first packet, 15, every: stars for each
- * one after that, 20}; the list is described in the part about the album), and any of
- * the entities by name.
+ * below), home (adds a home button that goes there), sounds (the folder with the recorded
+ * sounds, such as /local/animal-stars-sounds/?v=1; without it there are only simple ones),
+ * egg_first (stars for the first egg, 5), egg_every (stars for each egg after that, 20,
+ * unless the house has a number for it), theme (the entity whose state names a season, for
+ * party hats), prints (a map of animal id to the address of its 3D print file, listed for
+ * grown-ups), battles (false leaves them out), battles_free (how many a day, 1),
+ * battles_per_job (how many more for each job done, 1), battle_level (1 to 3 keeps it there;
+ * left out, it grows with the wins), sanctuary (false leaves it out), gift_every (hearts for
+ * each new thing in it, 6; the script has the same number), album ({list: where its cards
+ * are listed, such as /local/sam-album.json, size: cards in a pack, 3, first: stars for the
+ * first pack, 15, every: stars for each one after that, 20 for each card in it, unless the
+ * house has a number for it}; the list is described in the part about the album), and any
+ * of the entities by name.
  *
  * What it reads, for prefix "sam":
  *   todo.sam_jobs        one item per job
@@ -41,24 +44,30 @@
  *   todo.sam_animals     one item per hatched animal, named by the child
  *   todo.sam_album       one item per card found, only needed with an album
  *   input_number.sam_stars          stars to spend
- *   input_number.sam_stars_earned   stars ever earned (drives the eggs)
- *   input_text.sam_goal, input_text.sam_buddy   uid of the reward being saved for,
- *                                    and of the animal that stands at the front
+ *   input_number.sam_stars_earned   stars ever earned, only a number to be proud of
+ *   input_number.sam_egg_stars      what an egg costs
+ *   input_number.sam_pack_stars     what a pack for the album costs. The script reads these two
+ *                                    as well. The very first egg and pack cost less.
+ *   input_text.sam_goal              what is being saved for: egg, pack or the uid of a reward
+ *   input_text.sam_buddy             uid of the animal that stands at the front
  *   input_text.sam_sanctuary         what grows in the sanctuary and in which of the 20
  *                                    places, "apple:3,pond:7" (the setting is called garden)
- *   script.sam_stars     the only thing that moves stars. It also decides who is a
- *                        grown-up, by login or by PIN, so this card holds no list.
+ *   input_text.sam_second_sanctuary  the same for the album's sanctuary (garden2)
+ *   script.sam_stars     the only thing that moves stars. It takes them and writes down what
+ *                        they went to in one go. It also decides who is a grown-up, by login
+ *                        or by PIN, so this card holds no list.
  *
  * Extra fields are "key: value" lines in an item's description:
  *   job      icon, stars, when (morning | any | evening), days (0-6, Sunday 0),
  *            check: yes (a grown-up says yes first), once: yes (put away when done)
  *   reward   icon, stars, check, once
- *   log      kind (job | gift | reward), ref, icon, stars, at, by, ok, key, state:
- *            job wait > done, gift wrapped > done, reward ask > ticket > used
+ *   log      kind (job | gift | reward | egg | pack), ref, icon, stars, at, by, ok, key, state:
+ *            job wait > done, gift wrapped > done, reward ask > ticket > used, egg and pack spent
  *   animal   species, look (0 to 2), n (which egg), hatched, beat (how many of each kind
  *            it has beaten, "leaf 2, sky 1"), played (its last day of battles and how many),
  *            care (its last day of being looked after and how, "2026-12-26 feed wash"), hearts
- *   album    no (which card), n (which packet), found
+ *   album    no (which card), n (how many came before it, and one), found, and beat, played,
+ *            care and hearts, as for an animal
  *
  * "Done today" is never stored. A job is done if the log has it with today's date,
  * so nothing has to run at midnight and a power cut can't leave yesterday's ticks up.
@@ -72,7 +81,7 @@
  */
 (() => {
 "use strict";
-const VERSION = "1.5";
+const VERSION = "1.7.1";
 
 // ---------- the drawings ----------
 // Every animal stands on y=172 of a 200 x 180 box and faces right. Colours come from
@@ -475,7 +484,7 @@ const place = (k) => { const p = PLACES[k]; return `<div class="place" style="--
 // ---------- the sanctuary: drawings ----------
 // The land is one picture, 1920 x 1080. Everything that stands on it is a separate piece, so that
 // it can be tapped and can stand in front of or behind the animals.
-const LAND = () => `<svg class="ground" viewBox="0 0 1920 1080" aria-hidden="true">
+const LAND = () => `<svg class="ground" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
   <defs><linearGradient id="hv-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--gr1)"/><stop offset="1" style="stop-color:var(--gr2)"/></linearGradient>
   <linearGradient id="hv-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd6f2"/><stop offset="1" stop-color="#3fa9e0"/></linearGradient></defs>
   <g class="day"><circle cx="1130" cy="150" r="104" fill="#fff" opacity=".28"/><circle cx="1130" cy="150" r="66" fill="#ffd65a"/></g>
@@ -509,26 +518,67 @@ const lie = (rx = 80, x = 120) => `<ellipse cx="${x}" cy="223" rx="${rx}" ry="${
 const bloom = (x, y, r, c, m = "#ffd65a") => `<g fill="${c}">${[0, 72, 144, 216, 288].map((a) => `<circle cx="${(x + r * Math.sin(a * Math.PI / 180)).toFixed(1)}" cy="${(y - r * Math.cos(a * Math.PI / 180)).toFixed(1)}" r="${(r * .72).toFixed(1)}"/>`).join("")}</g><circle cx="${x}" cy="${y}" r="${(r * .55).toFixed(1)}" fill="${m}"/>`;
 const frond = (c, turns) => `<g fill="var(--${c})">${turns.flatMap((a) => [1, -1].map((m) => `<path transform="translate(120 106) scale(${m} 1) rotate(${a})" d="M0 0C20-32 64-44 106-18 72-18 34-8 0 0z"/>`)).join("")}</g>`;
 const THINGS = {
-  apple: { n: "Apple tree", s: "rustle", art: () => `${lie(74)}<path d="M100 222c8-32 8-60 2-92h34c-4 32-2 60 8 92z" fill="var(--trunk)"/><path d="M124 222c-2-32-2-60 0-92h12c-4 32-2 60 8 92z" fill="var(--trunk2)" opacity=".5"/><g fill="var(--leaf2)"><circle cx="62" cy="112" r="44"/><circle cx="178" cy="110" r="46"/><circle cx="120" cy="124" r="46"/></g><g fill="var(--leaf)"><circle cx="118" cy="66" r="56"/><circle cx="66" cy="96" r="40"/><circle cx="172" cy="92" r="42"/></g><path d="M84 40q30-26 62-6" stroke="#fff" stroke-width="9" stroke-linecap="round" fill="none" opacity=".25"/><g fill="#e5483a">${[[64, 104], [104, 62], [148, 78], [98, 132], [178, 116], [140, 128], [126, 98]].map(([x, y], i) => `<g${i === 5 ? ` class="drop"` : ""}><circle cx="${x}" cy="${y}" r="11"/><path d="M${x} ${y - 10}q2-7 7-8" stroke="var(--trunk2)" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="${x - 4}" cy="${y - 4}" r="3" fill="#fff" opacity=".6"/></g>`).join("")}</g>` },
-  pohutu: { n: "Pōhutukawa", s: "rustle", art: () => `${lie(84)}<path d="M112 222C100 180 78 160 56 142l12-10c24 14 38 26 48 40 0-20-4-36-10-52h16c4 16 6 32 6 48 12-20 30-32 54-44l10 12c-26 16-42 40-46 86z" fill="var(--trunk)"/><g fill="#2f7d52"><circle cx="60" cy="112" r="42"/><circle cx="120" cy="86" r="58"/><circle cx="182" cy="110" r="42"/></g><g fill="#3f9763"><circle cx="66" cy="90" r="36"/><circle cx="116" cy="60" r="44"/><circle cx="172" cy="86" r="38"/></g>${[[52, 88], [84, 58], [120, 34], [156, 60], [190, 92], [104, 92], [140, 100], [70, 124], [174, 124], [124, 64]].map(([x, y]) => `<g stroke="#e8343f" stroke-width="4" stroke-linecap="round"><path d="${[-70, -42, -14, 14, 42, 70].map((a) => `M${x} ${y + 6}l${(15 * Math.sin(a * Math.PI / 180)).toFixed(1)} ${(-15 * Math.cos(a * Math.PI / 180)).toFixed(1)}`).join("")}"/></g><circle cx="${x}" cy="${y + 7}" r="4" fill="#ffc14d"/>`).join("")}` },
-  ponga: { n: "Ponga", s: "rustle", art: () => `${lie(56)}<path d="M108 222c6-40 6-80 2-116h20c-2 36 0 76 6 116z" fill="#6d4a30"/><g stroke="#4d3220" stroke-width="4" stroke-linecap="round"><path d="M110 200l18-6M111 176l17-6M112 152l16-6M112 128l15-6"/></g>${frond("leaf2", [-66, -32, 2, 30])}${frond("leaf", [-50, -16, 16])}<path d="M118 100c-8-20 0-36 14-34 10 2 8 16-2 14" stroke="#a8d96c" stroke-width="7" stroke-linecap="round" fill="none"/>` },
-  flax: { n: "Flax bush", s: "rustle", art: () => `${lie(80)}<g stroke="#5b3a2c" stroke-width="6" stroke-linecap="round" fill="none"><path d="M112 200C108 140 100 90 84 34M130 200c6-60 18-104 36-150"/></g><g fill="#e8553a">${[[84, 34], [90, 52], [76, 50], [95, 72], [81, 70], [166, 50], [158, 68], [172, 68], [152, 86], [166, 88]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="6" ry="10"/>`).join("")}</g><g fill="var(--leaf2)"><path d="M108 222C70 170 40 130 8 116c40-2 86 30 122 100z"/><path d="M132 222c38-52 68-92 100-106-40-2-86 30-122 100z"/><path d="M104 222C84 150 70 100 44 62c40 24 72 80 86 156z"/><path d="M136 222c20-72 34-122 60-160-40 24-72 80-86 156z"/></g><g fill="var(--leaf)"><path d="M108 222C96 150 100 100 116 56c18 44 24 96 20 166z"/><path d="M100 222C76 176 50 150 26 150c36-10 76 14 104 68z"/><path d="M140 222c24-46 50-72 74-72-36-10-76 14-104 68z"/></g><path d="M118 80c4 44 6 90 4 138" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".25"/>` },
-  flowers: { n: "Flower patch", s: "chime", art: () => `${lie(90)}<g stroke="var(--leaf2)" stroke-width="7" stroke-linecap="round" fill="none"><path d="M44 220c0-26-4-44-8-62M84 220c0-40 4-66 2-100M124 220c-2-30 0-54 6-76M164 220c0-44-2-72 2-108M204 220c0-28 2-44 6-58"/></g><g fill="var(--leaf)"><path d="M44 214c-16-2-26-12-30-26 16 0 28 8 30 26zM84 200c16-4 24-14 26-30-16 4-26 12-26 30zM164 204c-18-4-26-16-28-32 18 4 28 14 28 32zM204 214c14-4 22-12 24-26-14 2-24 10-24 26z"/></g>${bloom(36, 152, 17, "#ff8fb8")}${bloom(86, 112, 21, "#fff", "#ffc12e")}${bloom(130, 138, 18, "#b48cf2")}${bloom(166, 104, 21, "#ff7a59")}${bloom(210, 158, 17, "#4fb3d9", "#fff3b0")}` },
-  berries: { n: "Berry bush", s: "rustle", art: () => `${lie(88)}<g fill="var(--leaf2)"><circle cx="58" cy="180" r="42"/><circle cx="182" cy="180" r="42"/><rect x="56" y="180" width="128" height="42" rx="20"/></g><g fill="var(--leaf)"><circle cx="120" cy="142" r="52"/><circle cx="70" cy="162" r="38"/><circle cx="170" cy="162" r="38"/><rect x="60" y="160" width="120" height="54" rx="26"/></g><path d="M92 112q24-18 50-6" stroke="#fff" stroke-width="8" stroke-linecap="round" fill="none" opacity=".25"/>${[[64, 158], [84, 188], [104, 132], [122, 172], [142, 138], [166, 184], [180, 156], [146, 202], [104, 206]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9" fill="#7a3fc4"/><circle cx="${x - 3}" cy="${y - 3}" r="2.6" fill="#fff" opacity=".7"/>`).join("")}` },
+  apple: { n: "Apple tree", s: "leaves", art: () => `${lie(74)}<path d="M100 222c8-32 8-60 2-92h34c-4 32-2 60 8 92z" fill="var(--trunk)"/><path d="M124 222c-2-32-2-60 0-92h12c-4 32-2 60 8 92z" fill="var(--trunk2)" opacity=".5"/><g fill="var(--leaf2)"><circle cx="62" cy="112" r="44"/><circle cx="178" cy="110" r="46"/><circle cx="120" cy="124" r="46"/></g><g fill="var(--leaf)"><circle cx="118" cy="66" r="56"/><circle cx="66" cy="96" r="40"/><circle cx="172" cy="92" r="42"/></g><path d="M84 40q30-26 62-6" stroke="#fff" stroke-width="9" stroke-linecap="round" fill="none" opacity=".25"/><g fill="#e5483a">${[[64, 104], [104, 62], [148, 78], [98, 132], [178, 116], [140, 128], [126, 98]].map(([x, y], i) => `<g${i === 5 ? ` class="drop"` : ""}><circle cx="${x}" cy="${y}" r="11"/><path d="M${x} ${y - 10}q2-7 7-8" stroke="var(--trunk2)" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="${x - 4}" cy="${y - 4}" r="3" fill="#fff" opacity=".6"/></g>`).join("")}</g>` },
+  pohutu: { n: "Pōhutukawa", s: "leaves", art: () => `${lie(84)}<path d="M112 222C100 180 78 160 56 142l12-10c24 14 38 26 48 40 0-20-4-36-10-52h16c4 16 6 32 6 48 12-20 30-32 54-44l10 12c-26 16-42 40-46 86z" fill="var(--trunk)"/><g fill="#2f7d52"><circle cx="60" cy="112" r="42"/><circle cx="120" cy="86" r="58"/><circle cx="182" cy="110" r="42"/></g><g fill="#3f9763"><circle cx="66" cy="90" r="36"/><circle cx="116" cy="60" r="44"/><circle cx="172" cy="86" r="38"/></g>${[[52, 88], [84, 58], [120, 34], [156, 60], [190, 92], [104, 92], [140, 100], [70, 124], [174, 124], [124, 64]].map(([x, y]) => `<g stroke="#e8343f" stroke-width="4" stroke-linecap="round"><path d="${[-70, -42, -14, 14, 42, 70].map((a) => `M${x} ${y + 6}l${(15 * Math.sin(a * Math.PI / 180)).toFixed(1)} ${(-15 * Math.cos(a * Math.PI / 180)).toFixed(1)}`).join("")}"/></g><circle cx="${x}" cy="${y + 7}" r="4" fill="#ffc14d"/>`).join("")}` },
+  ponga: { n: "Ponga", s: "leaves", art: () => `${lie(56)}<path d="M108 222c6-40 6-80 2-116h20c-2 36 0 76 6 116z" fill="#6d4a30"/><g stroke="#4d3220" stroke-width="4" stroke-linecap="round"><path d="M110 200l18-6M111 176l17-6M112 152l16-6M112 128l15-6"/></g>${frond("leaf2", [-66, -32, 2, 30])}${frond("leaf", [-50, -16, 16])}<path d="M118 100c-8-20 0-36 14-34 10 2 8 16-2 14" stroke="#a8d96c" stroke-width="7" stroke-linecap="round" fill="none"/>` },
+  flax: { n: "Flax bush", s: "leaves", art: () => `${lie(80)}<g stroke="#5b3a2c" stroke-width="6" stroke-linecap="round" fill="none"><path d="M112 200C108 140 100 90 84 34M130 200c6-60 18-104 36-150"/></g><g fill="#e8553a">${[[84, 34], [90, 52], [76, 50], [95, 72], [81, 70], [166, 50], [158, 68], [172, 68], [152, 86], [166, 88]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="6" ry="10"/>`).join("")}</g><g fill="var(--leaf2)"><path d="M108 222C70 170 40 130 8 116c40-2 86 30 122 100z"/><path d="M132 222c38-52 68-92 100-106-40-2-86 30-122 100z"/><path d="M104 222C84 150 70 100 44 62c40 24 72 80 86 156z"/><path d="M136 222c20-72 34-122 60-160-40 24-72 80-86 156z"/></g><g fill="var(--leaf)"><path d="M108 222C96 150 100 100 116 56c18 44 24 96 20 166z"/><path d="M100 222C76 176 50 150 26 150c36-10 76 14 104 68z"/><path d="M140 222c24-46 50-72 74-72-36-10-76 14-104 68z"/></g><path d="M118 80c4 44 6 90 4 138" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".25"/>` },
+  flowers: { n: "Flower patch", s: "chimes", art: () => `${lie(90)}<g stroke="var(--leaf2)" stroke-width="7" stroke-linecap="round" fill="none"><path d="M44 220c0-26-4-44-8-62M84 220c0-40 4-66 2-100M124 220c-2-30 0-54 6-76M164 220c0-44-2-72 2-108M204 220c0-28 2-44 6-58"/></g><g fill="var(--leaf)"><path d="M44 214c-16-2-26-12-30-26 16 0 28 8 30 26zM84 200c16-4 24-14 26-30-16 4-26 12-26 30zM164 204c-18-4-26-16-28-32 18 4 28 14 28 32zM204 214c14-4 22-12 24-26-14 2-24 10-24 26z"/></g>${bloom(36, 152, 17, "#ff8fb8")}${bloom(86, 112, 21, "#fff", "#ffc12e")}${bloom(130, 138, 18, "#b48cf2")}${bloom(166, 104, 21, "#ff7a59")}${bloom(210, 158, 17, "#4fb3d9", "#fff3b0")}` },
+  berries: { n: "Berry bush", s: "leaves", art: () => `${lie(88)}<g fill="var(--leaf2)"><circle cx="58" cy="180" r="42"/><circle cx="182" cy="180" r="42"/><rect x="56" y="180" width="128" height="42" rx="20"/></g><g fill="var(--leaf)"><circle cx="120" cy="142" r="52"/><circle cx="70" cy="162" r="38"/><circle cx="170" cy="162" r="38"/><rect x="60" y="160" width="120" height="54" rx="26"/></g><path d="M92 112q24-18 50-6" stroke="#fff" stroke-width="8" stroke-linecap="round" fill="none" opacity=".25"/>${[[64, 158], [84, 188], [104, 132], [122, 172], [142, 138], [166, 184], [180, 156], [146, 202], [104, 206]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9" fill="#7a3fc4"/><circle cx="${x - 3}" cy="${y - 3}" r="2.6" fill="#fff" opacity=".7"/>`).join("")}` },
   pond: { n: "Lily pond", s: "splash", art: () => `<ellipse cx="120" cy="186" rx="116" ry="42" fill="#cfb878"/><ellipse cx="120" cy="182" rx="106" ry="35" fill="#58bfe6"/><path d="M44 178q14-8 28 0t28 0M136 200q14-8 28 0t28 0" stroke="#fff" stroke-width="4.5" stroke-linecap="round" fill="none" opacity=".6"/><g fill="#3fa653"><path d="M92 196a26 10 0 1 0 6-14l-8 9z"/><path d="M160 176a24 9 0 1 0 5-12l-8 8z"/><path d="M62 192a16 6 0 1 0 4-8l-6 5z"/></g><g fill="#ff9cc4"><path d="M122 186c-14-4-20-14-18-24 8 2 14 8 18 24zM122 186c14-4 20-14 18-24-8 2-14 8-18 24z"/><path d="M122 186c-10-10-10-24 0-34 10 10 10 24 0 34z" fill="#ffc4dc"/></g><circle cx="122" cy="172" r="4" fill="#ffd65a"/><g stroke="var(--leaf2)" stroke-width="6" stroke-linecap="round"><path d="M22 184c-2-26 0-44 6-62M34 176c0-22 4-36 10-50"/></g><g fill="#8a5a2b"><rect x="22" y="96" width="11" height="30" rx="5.5"/><rect x="39" y="102" width="11" height="28" rx="5.5"/></g>` },
   fall: { n: "Waterfall", s: "splash", art: () => `<ellipse cx="120" cy="200" rx="112" ry="26" fill="#cfb878"/><ellipse cx="120" cy="198" rx="100" ry="20" fill="#58bfe6"/><path d="M40 200c-8-50 0-96 26-116 6-36 34-56 62-54 34 2 50 26 54 56 24 20 30 66 20 114z" fill="var(--rock)"/><path d="M40 200c-8-50 0-96 26-116 0 40-10 76-2 116zM66 84c6-36 34-56 62-54-24 10-36 26-40 50z" fill="#fff" opacity=".22"/><path d="M92 44c14-6 44-6 56 0 8 40 4 110 14 156H80c8-46 4-116 12-156z" fill="#8fdcf6"/><path d="M106 52c-2 50-4 100-8 144M122 48c0 50 0 100 2 148M138 54c2 46 2 96 8 142" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".75"/><g fill="#fff"><circle cx="82" cy="200" r="12"/><circle cx="102" cy="206" r="14"/><circle cx="126" cy="207" r="15"/><circle cx="148" cy="205" r="13"/><circle cx="164" cy="199" r="11"/></g><g fill="var(--leaf)"><circle cx="58" cy="84" r="17"/><circle cx="76" cy="66" r="15"/><circle cx="178" cy="80" r="17"/><circle cx="164" cy="60" r="13"/></g>` },
-  nest: { n: "Nest", s: "peep", art: () => `${lie(94)}<g fill="#fff6df"><ellipse cx="86" cy="160" rx="25" ry="33" transform="rotate(-10 86 160)"/><ellipse cx="156" cy="160" rx="25" ry="33" transform="rotate(10 156 160)"/></g><ellipse cx="121" cy="152" rx="28" ry="37" fill="#d9f1fd"/><g fill="#7cc6e8"><circle cx="112" cy="138" r="5"/><circle cx="130" cy="146" r="6"/><circle cx="118" cy="158" r="4"/></g><g fill="#e8c98c"><circle cx="78" cy="148" r="4"/><circle cx="92" cy="156" r="5"/><circle cx="160" cy="146" r="5"/><circle cx="150" cy="158" r="4"/></g><path d="M22 168c6 36 44 54 98 54s92-18 98-54c-40 18-156 18-196 0z" fill="#a8743f"/><g stroke="#7c5128" stroke-width="6" stroke-linecap="round" fill="none"><path d="M30 184c50 20 130 20 180 0M44 204c50 14 104 14 152 0M20 170l-12-10M220 170l14-12M60 176l-20 34M180 176l22 32M110 184l-14 34M140 184l16 32"/></g>` },
+  nest: { n: "Nest", s: "chick", art: () => `${lie(94)}<g fill="#fff6df"><ellipse cx="86" cy="160" rx="25" ry="33" transform="rotate(-10 86 160)"/><ellipse cx="156" cy="160" rx="25" ry="33" transform="rotate(10 156 160)"/></g><ellipse cx="121" cy="152" rx="28" ry="37" fill="#d9f1fd"/><g fill="#7cc6e8"><circle cx="112" cy="138" r="5"/><circle cx="130" cy="146" r="6"/><circle cx="118" cy="158" r="4"/></g><g fill="#e8c98c"><circle cx="78" cy="148" r="4"/><circle cx="92" cy="156" r="5"/><circle cx="160" cy="146" r="5"/><circle cx="150" cy="158" r="4"/></g><path d="M22 168c6 36 44 54 98 54s92-18 98-54c-40 18-156 18-196 0z" fill="#a8743f"/><g stroke="#7c5128" stroke-width="6" stroke-linecap="round" fill="none"><path d="M30 184c50 20 130 20 180 0M44 204c50 14 104 14 152 0M20 170l-12-10M220 170l14-12M60 176l-20 34M180 176l22 32M110 184l-14 34M140 184l16 32"/></g>` },
   log: { n: "Hollow log", s: "knock", art: () => `${lie(104)}<path d="M52 138h144c18 0 30 18 30 40s-12 42-30 42H52z" fill="var(--trunk)"/><path d="M60 196h160c-6 16-14 24-24 24H52z" fill="var(--trunk2)" opacity=".55"/><g stroke="var(--trunk2)" stroke-width="5" stroke-linecap="round"><path d="M110 158h54M130 180h64M104 200h40"/></g><ellipse cx="54" cy="179" rx="34" ry="42" fill="#d9b07a"/><ellipse cx="54" cy="180" rx="24" ry="31" fill="#4c3320"/><path d="M90 140c10-16 30-18 40-6 12-12 34-10 40 4 16-8 32-2 36 10z" fill="var(--leaf)"/><g><path d="M176 134c-2-10-2-16 0-22h12c2 8 2 14 0 22z" fill="#fff6df"/><path d="M158 114c2-18 14-26 25-26s22 8 24 26z" fill="#ff7a59"/><circle cx="174" cy="102" r="3.6" fill="#fff"/><circle cx="188" cy="98" r="4" fill="#fff"/></g>` },
   den: { n: "Rock den", s: "knock", art: () => `${lie(106)}<path d="M14 222c-8-44 14-78 50-82 8-44 46-66 84-52 26 10 36 30 36 52 30 6 48 38 42 82z" fill="var(--rock)"/><path d="M14 222c-8-44 14-78 50-82-14 24-20 50-16 82zM64 140c8-44 46-66 84-52-30 4-48 18-56 44z" fill="#fff" opacity=".24"/><path d="M82 222c-4-46 12-72 42-72s46 26 42 72z" fill="#3a3340"/><path d="M96 222c0-32 8-52 28-52" stroke="#55495e" stroke-width="7" stroke-linecap="round" fill="none"/><g stroke="#5d6c72" stroke-width="5" stroke-linecap="round" fill="none" opacity=".55"><path d="M186 160q14 6 16 22M58 168q-12 10-12 24"/></g><g fill="var(--leaf)"><circle cx="150" cy="92" r="14"/><circle cx="168" cy="102" r="12"/><path d="M196 222c0-16 6-26 16-32 2 14-2 24-8 32zM210 222c4-12 12-18 22-20-2 10-8 18-16 20z"/></g>` },
-  mud: { n: "Mud bath", s: "squelch", art: () => `<ellipse cx="120" cy="192" rx="112" ry="36" fill="#7a5233"/><ellipse cx="120" cy="187" rx="100" ry="29" fill="#9b6d45"/><path d="M52 182c30-14 96-16 128-2" stroke="#b98a5e" stroke-width="7" stroke-linecap="round" fill="none"/><g fill="#8a5d3a"><circle cx="86" cy="196" r="13"/><circle cx="154" cy="194" r="16"/><circle cx="118" cy="204" r="9"/></g><g fill="#fff" opacity=".45"><circle cx="82" cy="191" r="4"/><circle cx="149" cy="188" r="5"/></g><g fill="var(--rock)"><path d="M4 206c-2-16 8-26 24-26 14 0 24 10 24 26z"/><path d="M192 208c-1-14 8-22 21-22s22 9 23 22z"/></g><g stroke="var(--leaf2)" stroke-width="6" stroke-linecap="round"><path d="M204 180c-2-18 0-30 6-42M216 182c0-16 4-26 10-36"/></g>` },
-  hive: { n: "Beehive", s: "buzz", art: () => `${lie(70)}<path d="M58 200h124v10H58zM70 208h12v14H70zM158 208h12v14h-12z" fill="var(--trunk2)"/><path d="M64 200c-8-18 0-34 12-40-6-18 4-32 16-36-2-18 12-30 28-30s30 12 28 30c12 4 22 18 16 36 12 6 20 22 12 40z" fill="#f3b63f"/><g stroke="#cf8a1e" stroke-width="6" stroke-linecap="round" fill="none"><path d="M70 162c30 10 70 10 100 0M88 126c20 8 44 8 64 0M64 196h112"/></g><path d="M106 200c-2-20 4-30 14-30s16 10 14 30z" fill="#5b3a18"/><g class="bees">${[[36, 96, 1], [196, 70, -1], [178, 128, -1]].map(([x, y, f]) => `<g transform="translate(${x} ${y}) scale(${f} 1)"><ellipse cx="-4" cy="-11" rx="8" ry="6" fill="#e6f6ff" transform="rotate(-24 -4 -11)"/><ellipse cx="6" cy="-11" rx="8" ry="6" fill="#fff" transform="rotate(18 6 -11)"/><ellipse rx="14" ry="10" fill="#ffd04a"/><path d="M-3-9v18M5-8v16" stroke="#3a2a1a" stroke-width="4.5"/><circle cx="10" cy="-2" r="2" fill="#22303a"/></g>`).join("")}</g>` },
+  mud: { n: "Mud bath", s: "gurgle", art: () => `<ellipse cx="120" cy="192" rx="112" ry="36" fill="#7a5233"/><ellipse cx="120" cy="187" rx="100" ry="29" fill="#9b6d45"/><path d="M52 182c30-14 96-16 128-2" stroke="#b98a5e" stroke-width="7" stroke-linecap="round" fill="none"/><g fill="#8a5d3a"><circle cx="86" cy="196" r="13"/><circle cx="154" cy="194" r="16"/><circle cx="118" cy="204" r="9"/></g><g fill="#fff" opacity=".45"><circle cx="82" cy="191" r="4"/><circle cx="149" cy="188" r="5"/></g><g fill="var(--rock)"><path d="M4 206c-2-16 8-26 24-26 14 0 24 10 24 26z"/><path d="M192 208c-1-14 8-22 21-22s22 9 23 22z"/></g><g stroke="var(--leaf2)" stroke-width="6" stroke-linecap="round"><path d="M204 180c-2-18 0-30 6-42M216 182c0-16 4-26 10-36"/></g>` },
+  hive: { n: "Beehive", s: "bee", art: () => `${lie(70)}<path d="M58 200h124v10H58zM70 208h12v14H70zM158 208h12v14h-12z" fill="var(--trunk2)"/><path d="M64 200c-8-18 0-34 12-40-6-18 4-32 16-36-2-18 12-30 28-30s30 12 28 30c12 4 22 18 16 36 12 6 20 22 12 40z" fill="#f3b63f"/><g stroke="#cf8a1e" stroke-width="6" stroke-linecap="round" fill="none"><path d="M70 162c30 10 70 10 100 0M88 126c20 8 44 8 64 0M64 196h112"/></g><path d="M106 200c-2-20 4-30 14-30s16 10 14 30z" fill="#5b3a18"/><g class="bees">${[[36, 96, 1], [196, 70, -1], [178, 128, -1]].map(([x, y, f]) => `<g transform="translate(${x} ${y}) scale(${f} 1)"><ellipse cx="-4" cy="-11" rx="8" ry="6" fill="#e6f6ff" transform="rotate(-24 -4 -11)"/><ellipse cx="6" cy="-11" rx="8" ry="6" fill="#fff" transform="rotate(18 6 -11)"/><ellipse rx="14" ry="10" fill="#ffd04a"/><path d="M-3-9v18M5-8v16" stroke="#3a2a1a" stroke-width="4.5"/><circle cx="10" cy="-2" r="2" fill="#22303a"/></g>`).join("")}</g>` },
   shrooms: { n: "Toadstools", s: "boing", art: () => `${lie(78)}<path d="M96 220c6-30 6-50 2-74h42c-4 24-2 44 6 74z" fill="#fff3dc"/><path d="M34 152c4-54 46-80 86-80s80 26 84 80c-50 16-120 16-170 0z" fill="#ea4b3c"/><path d="M34 152c50 16 120 16 170 0-6 14-40 20-85 20s-79-6-85-20z" fill="#ffd9c2"/><g fill="#fff"><circle cx="78" cy="120" r="13"/><circle cx="120" cy="96" r="15"/><circle cx="162" cy="122" r="13"/><circle cx="118" cy="138" r="9"/></g><path d="M190 220c3-16 3-26 1-36h20c-2 10-1 20 3 36z" fill="#fff3dc"/><path d="M168 188c2-24 18-34 33-34s31 10 33 34c-18 6-48 6-66 0z" fill="#ff8a4a"/><circle cx="192" cy="174" r="5" fill="#fff"/><circle cx="210" cy="170" r="6" fill="#fff"/><path d="M36 220c2-10 2-18 1-26h14c-1 8 0 16 2 26z" fill="#fff3dc"/><path d="M20 198c2-18 13-26 24-26s22 8 24 26c-14 5-34 5-48 0z" fill="#f7a63c"/>` },
   swing: { n: "Tyre swing", s: "creak", art: () => `${lie(96)}<path d="M36 222L74 44M112 222L74 44M128 222l38-178M204 222L166 44" stroke="var(--trunk)" stroke-width="12" stroke-linecap="round"/><path d="M58 44h124" stroke="var(--trunk2)" stroke-width="15" stroke-linecap="round"/><g class="sway"><path d="M120 48v78" stroke="#e8d3a0" stroke-width="6"/><circle cx="120" cy="156" r="30" fill="none" stroke="#3f464d" stroke-width="18"/><circle cx="120" cy="156" r="33" fill="none" stroke="#6c757d" stroke-width="3" stroke-dasharray="7 9"/></g>` },
-  house: { n: "Bird house", s: "peep", art: () => `${lie(40)}<path d="M112 222V130h16v92z" fill="var(--trunk)"/><path d="M68 76h104v64q0 6-6 6H74q-6 0-6-6z" fill="#4fb3d9"/><path d="M120 76h52v64q0 6-6 6h-46z" fill="#2f8bb2" opacity=".5"/><path d="M52 84L120 28l68 56-9 10-59-48-59 48z" fill="#ff7a59"/><circle cx="120" cy="106" r="18" fill="#22303a"/><path d="M108 132h24" stroke="var(--trunk2)" stroke-width="7" stroke-linecap="round"/><g class="peeper"><circle cx="120" cy="108" r="13" fill="#ffd65a"/><circle cx="125" cy="104" r="3" fill="#22303a"/><path d="M131 107l9 3-9 4z" fill="#ff8a3c"/></g>` },
-  lights: { n: "Lantern lights", s: "chime", art: () => `${lie(20, 30)}${lie(20, 210)}<path d="M24 222V60h11v162zM205 222V60h11v162z" fill="var(--trunk)"/><path d="M30 66c40 62 140 62 180 0" stroke="#5b4636" stroke-width="4.5" fill="none"/>${[[52, 92, "#ff7a59"], [86, 111, "#ffd65a"], [120, 117, "#6cc24a"], [154, 111, "#4fb3d9"], [188, 92, "#ff8fb8"]].map(([x, y, c]) => `<circle class="glowy" opacity=".0" cx="${x}" cy="${y + 20}" r="27" fill="${c}"/><path d="M${x - 5} ${y}h10v7h-10z" fill="#5b4636"/><ellipse cx="${x}" cy="${y + 21}" rx="14" ry="16" fill="${c}"/><ellipse cx="${x - 4}" cy="${y + 16}" rx="4" ry="6" fill="#fff" opacity=".65"/>`).join("")}<circle cx="29" cy="56" r="9" fill="#ffd65a"/><circle cx="211" cy="56" r="9" fill="#ffd65a"/>` },
+  house: { n: "Bird house", s: "chick", art: () => `${lie(40)}<path d="M112 222V130h16v92z" fill="var(--trunk)"/><path d="M68 76h104v64q0 6-6 6H74q-6 0-6-6z" fill="#4fb3d9"/><path d="M120 76h52v64q0 6-6 6h-46z" fill="#2f8bb2" opacity=".5"/><path d="M52 84L120 28l68 56-9 10-59-48-59 48z" fill="#ff7a59"/><circle cx="120" cy="106" r="18" fill="#22303a"/><path d="M108 132h24" stroke="var(--trunk2)" stroke-width="7" stroke-linecap="round"/><g class="peeper"><circle cx="120" cy="108" r="13" fill="#ffd65a"/><circle cx="125" cy="104" r="3" fill="#22303a"/><path d="M131 107l9 3-9 4z" fill="#ff8a3c"/></g>` },
+  lights: { n: "Lantern lights", s: "chimes", art: () => `${lie(20, 30)}${lie(20, 210)}<path d="M24 222V60h11v162zM205 222V60h11v162z" fill="var(--trunk)"/><path d="M30 66c40 62 140 62 180 0" stroke="#5b4636" stroke-width="4.5" fill="none"/>${[[52, 92, "#ff7a59"], [86, 111, "#ffd65a"], [120, 117, "#6cc24a"], [154, 111, "#4fb3d9"], [188, 92, "#ff8fb8"]].map(([x, y, c]) => `<circle class="glowy" opacity=".0" cx="${x}" cy="${y + 20}" r="27" fill="${c}"/><path d="M${x - 5} ${y}h10v7h-10z" fill="#5b4636"/><ellipse cx="${x}" cy="${y + 21}" rx="14" ry="16" fill="${c}"/><ellipse cx="${x - 4}" cy="${y + 16}" rx="4" ry="6" fill="#fff" opacity=".65"/>`).join("")}<circle cx="29" cy="56" r="9" fill="#ffd65a"/><circle cx="211" cy="56" r="9" fill="#ffd65a"/>` },
   mill: { n: "Windmill", s: "whirl", art: () => `${lie(60)}<path d="M82 222l14-120h48l14 120z" fill="#fff6df"/><path d="M122 222V102h22l14 120z" fill="#e6d3a8"/><path d="M88 106c4-22 18-34 32-34s28 12 32 34z" fill="#ff7a59"/><path d="M108 222v-28q0-12 12-12t12 12v28z" fill="var(--trunk2)"/><circle cx="120" cy="146" r="9" fill="#4fb3d9"/><g class="sails"><g fill="#fff" stroke="#c99a5e" stroke-width="4" stroke-linejoin="round">${[45, 135, 225, 315].map((a) => `<path transform="rotate(${a} 120 92)" d="M118 90V22h24v50z"/>`).join("")}</g><circle cx="120" cy="92" r="9" fill="#a8743f"/></g>` },
 };
 const thingPic = (k, cls = "") => `<svg class="th ${cls}" viewBox="0 0 240 240" aria-hidden="true">${THINGS[k].art()}</svg>`;
+
+// ---------- the second sanctuary: a drawing of the shore ----------
+// For whoever comes out of the album's packs. Sea on the left, a meadow in the middle, tall grass and rocks on the
+// right. Like the first one it is one still picture, 1920 x 1080. Its own colours are in the styles (.shore).
+const tuftBig = (x, y, s, c = "leaf") => `<g transform="translate(${x} ${y}) scale(${s})" fill="var(--${c})"><path d="M-48-3q46 17 90 0l-8-14h-74z"/><path d="M-46 0C-50-34-62-62-84-86c30 14 48 42 56 86zM-26 0C-32-48-34-84-52-122c28 32 40 74 44 122zM-8 0c-4-60 2-104 10-146 14 44 14 92 8 146zM10 0c2-48 16-86 42-114-14 38-18 74-22 114zM28 0c6-38 24-66 56-84-22 26-34 50-38 84z"/></g>`;
+const SHORE = () => `<svg class="ground" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs><linearGradient id="sh-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--gr1)"/><stop offset="1" style="stop-color:var(--gr2)"/></linearGradient>
+  <linearGradient id="sh-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--sea1)"/><stop offset="1" style="stop-color:var(--sea2)"/></linearGradient>
+  <linearGradient id="sh-b"><stop offset="0" stop-color="#ffe89a" stop-opacity=".5"/><stop offset="1" stop-color="#ffe89a" stop-opacity="0"/></linearGradient>
+  <linearGradient id="sh-s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--sand1)"/><stop offset="1" style="stop-color:var(--sand2)"/></linearGradient></defs>
+  <g class="day"><circle cx="640" cy="168" r="106" fill="#fff" opacity=".28"/><circle cx="640" cy="168" r="66" fill="#ffd65a"/></g>
+  <g class="night"><path d="M678 96a76 76 0 1 0 44 114 64 64 0 0 1-44-114z" fill="#fff3c4"/><g fill="#fff">${[[120, 90, 4], [260, 210, 3], [410, 70, 4], [860, 90, 3], [980, 290, 3], [1270, 60, 4], [1390, 170, 3], [1560, 80, 4], [1760, 150, 3], [1860, 60, 3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("")}</g></g>
+  ${cloud(250, 190, 1.9)}${cloud(846, 262, 1.1, .8)}${cloud(1300, 120, 1.7)}${cloud(1770, 190, 1.4, .85)}
+  <g class="day" transform="translate(440 144) scale(.82)"><path d="M0-92c56 0 88 40 88 86 0 44-40 74-58 104h-60C-48 68-88 38-88-6c0-46 32-86 88-86z" fill="#ff7a6b"/><path d="M0-92c26 0 40 40 40 86 0 44-16 74-24 104h-32C-24 68-40 38-40-6c0-46 14-86 40-86z" fill="#fff3d6"/><path d="M0-92c10 0 14 40 14 86 0 44-6 74-9 104H-5C-8 68-14 38-14-6c0-46 4-86 14-86z" fill="#4fb6c9"/><path d="M-26 100l8 30M26 100l-8 30" stroke="#8a5a2b" stroke-width="4"/><path d="M-20 130h40v20q0 8-8 8h-24q-8 0-8-8z" fill="#b9793f"/><path d="M-20 130h40v7h-40z" fill="#8a5a2b"/></g>
+  <g fill="var(--far)"><path d="M860 470L1090 262q18-14 36 0L1300 430 1420 238q18-20 38 0l150 170 122-120q16-12 32 0l158 150v60H860z"/></g>
+  <g fill="var(--far2)"><path d="M1108 257q10-2 18 5L1300 430l-20 40h-90z"/><path d="M1438 228q10 0 20 10l150 170-20 62h-90z"/><path d="M1746 284q8-2 16 4l158 150v32h-90z"/></g>
+  <g fill="#fff" opacity=".92"><path d="M1050 298l40-36q18-14 36 0l42 40-28 14-22-16-26 18-20-16z"/><path d="M1384 296l36-58q18-20 38 0l46 52-26 16-26-18-24 20-20-20z"/><path d="M1696 320l34-32q16-12 32 0l38 36-24 12-20-14-22 16-18-14z"/></g>
+  <path d="M0 436h1200v300H0z" fill="url(#sh-w)"/><path d="M0 436h1200v9H0z" fill="#fff" opacity=".45"/>
+  <path d="M560 500q24-12 48 0t48 0M120 540q28-14 56 0t56 0t56 0M360 588q28-14 56 0t56 0M700 548q22-12 44 0t44 0M860 488q18-10 36 0t36 0M60 620q28-14 56 0t56 0" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" opacity=".5"/>
+  <g transform="translate(330 452)"><path d="M-128 4C-104-22-50-36 6-36s108 14 128 40z" fill="var(--sand2)"/><path d="M-104-8C-80-34-34-46 14-44c44 2 78 14 98 36z" fill="var(--leaf)"/><path d="M-24-40l10-126h38l10 126z" fill="#fff7ea"/><path d="M-20-86l4-36h42l4 36zM-24-40l2-22h54l2 22z" fill="#ff7a6b"/><path d="M6-166h18l10 126H12z" fill="#0b2a4a" opacity=".12"/><path d="M-22-166h54v-8h-54z" fill="#7c5128"/><path d="M-10-174h30v-24h-30z" fill="#ffd65a"/><path d="M-18-198h46L5-222z" fill="#ff7a6b"/><g class="night"><path d="M20-188L420-262v128z" fill="url(#sh-b)"/><path transform="scale(-1 1)" d="M10-188L330-248v104z" fill="url(#sh-b)"/></g></g>
+  <g transform="translate(758 500)"><path d="M-52 0h104c-6 22-20 32-36 32h-34C-34 32-46 22-52 0z" fill="#c8693a"/><path d="M-3-104h7V0h-7z" fill="#7c5128"/><path d="M8-98C40-66 52-38 54-10H8z" fill="#fff7ea"/><path d="M-8-86c-22 26-34 50-38 76h38z" fill="#ffc64d"/></g>
+  <path d="M900 520C1040 436 1220 404 1420 428c190-34 350-26 500 0v300H880z" fill="var(--mid)"/>
+  <g opacity=".95">${[[1236, 440, .62], [1300, 432, .86], [1366, 438, .54], [1716, 432, .7], [1782, 430, .92], [1852, 436, .6]].map(([x, y, s], i) => tree(x, y, s, i % 2 ? "leaf" : "leaf2")).join("")}</g>
+  <path d="M0 640C170 612 360 606 560 566c120-24 240-20 330-6V1080H0z" fill="url(#sh-s)"/>
+  <path d="M0 648C170 620 360 614 560 574c30-6 60-10 90-12-14-8-50-14-96-6C350 596 170 600 0 628z" fill="#fff" opacity=".8"/>
+  <g><path d="M-10 566h206v16H-10z" fill="#c99a5e"/><path d="M-10 578h206v8H-10z" fill="#8a5a2b"/><path d="M20 582v74M84 582v66M150 582v58M190 582v50" stroke="#8a5a2b" stroke-width="13" stroke-linecap="round"/><path d="M30 566v16M70 566v16M112 566v16M152 566v16" stroke="#8a5a2b" stroke-width="3" opacity=".6"/></g>
+  <path d="M620 1080C520 960 566 860 640 780 700 716 652 640 790 566 960 480 1180 486 1390 500s380-22 530 2V1080z" fill="url(#sh-g)"/>
+  <path d="M620 1080C520 960 566 860 640 780 700 716 652 640 790 566c22-12 44-22 68-30-110 70-90 160-160 240-70 84-108 180-10 304z" fill="#fff" opacity=".16"/>
+  <g class="day" fill="#fff" opacity=".1"><ellipse cx="1080" cy="600" rx="240" ry="32"/><ellipse cx="960" cy="880" rx="280" ry="50"/><ellipse cx="1500" cy="800" rx="300" ry="46"/></g>
+  <g class="dim"><path d="M1100 1080c-40-80 60-150 30-230-26-70-150-70-160-150-6-60 90-90 80-190h44c22 100-60 130-56 186 6 70 160 60 182 150 20 84-62 150-10 234z" fill="var(--sand1)"/><path d="M1100 1080c-40-80 60-150 30-230-26-70-150-70-160-150-6-60 90-90 80-190h12c8 104-76 134-72 192 8 74 136 76 158 148 24 80-66 150-28 230z" fill="var(--sand2)" opacity=".7"/></g>
+  <g>${tuftBig(1262, 640, .62, "leaf2")}${tuftBig(1392, 620, .56)}${tuftBig(1540, 640, .6, "leaf2")}${tuftBig(1206, 838, .8)}${tuftBig(1480, 812, .78, "leaf2")}${tuftBig(1580, 850, .86)}</g>
+  <g><path d="M1920 1080V498c-40-26-92-20-112 14-60 0-92 44-84 96-40 14-58 60-44 108-34 30-44 84-16 126-30 60-20 170 0 238z" fill="var(--rock)"/><path d="M1664 1080c-20-68-30-178 0-238-28-42-18-96 16-126-14-48 4-94 44-108-8-52 24-96 84-96-34 30-46 66-38 108-40 30-50 72-34 116-32 40-36 86-10 126-28 66-28 150-14 218z" fill="#fff" opacity=".24"/>
+    <path d="M1796 846c0-66 26-104 68-104 24 0 42 10 56 28v158h-124z" fill="#4a4152"/><path d="M1818 846c0-50 18-82 46-82" stroke="#6d6178" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M1748 640q18 14 14 40M1716 780q-14 24 2 46M1850 560q26 8 34 28" stroke="#4a4152" stroke-width="7" stroke-linecap="round" fill="none" opacity=".35"/>
+    <g fill="var(--gr1)"><path d="M1800 520q2-28 40-32h80v26q-22 14-44 2-20 18-42 4-18 12-34 0z"/><path d="M1716 618q2-22 34-26 26-2 36 12-10 18-30 12-18 14-40 2z"/></g></g>
+  <g fill="var(--rock)"><path d="M520 716c-3-20 12-34 34-35 24-1 38 13 40 35z"/><path d="M470 726c-1-12 6-20 19-20s20 7 21 20z"/><path d="M80 1016c-4-26 14-44 44-46 32-1 50 16 52 46z"/></g><path d="M528 700q6-12 20-13M92 996q8-16 26-18" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".4"/>
+  <g transform="translate(396 1010) rotate(-14)"><path d="M0-34l10 22 24 2-18 16 6 24L0 17l-22 13 6-24-18-16 24-2z" fill="#ff8f6b" stroke="#ff8f6b" stroke-width="12" stroke-linejoin="round"/><g fill="#ffd0b8"><circle cy="-16" r="3"/><circle cx="14" cy="-4" r="3"/><circle cx="-14" cy="-4" r="3"/><circle cx="9" cy="13" r="3"/><circle cx="-9" cy="13" r="3"/><circle r="4"/></g></g>
+  <g transform="translate(262 760) rotate(10)"><path d="M0 20C-30 16-38-6-28-22-14-36 14-36 28-22 38-6 30 16 0 20z" fill="#ffc4d4"/><path d="M0 18L-22-20M0 18l-8-46M0 18l8-46M0 18l22-38" stroke="#ef8fab" stroke-width="4" stroke-linecap="round"/></g>
+  <g fill="none" stroke="var(--sand2)" stroke-width="7" stroke-linecap="round" opacity=".8"><path d="M120 850q34-14 68 0M300 910q30-12 60 0M70 940q24-10 48 0M430 880q24-10 48 0"/></g>
+  <g>${[[700, 660, "#fff"], [728, 676, "#ffd65a"], [886, 650, "#ff9cc4"], [820, 980, "#fff"], [850, 996, "#c9a6ff"], [1310, 1010, "#ff9cc4"], [1340, 1026, "#fff"], [1236, 560, "#fff"], [1560, 980, "#ffd65a"], [1590, 994, "#fff"], [1420, 700, "#c9a6ff"], [690, 880, "#ffd65a"], [980, 560, "#c9a6ff"]].map(([x, y, c]) => bloom(x, y, 8, c, c === "#ffd65a" ? "#ff9f43" : "#ffd65a")).join("")}</g>
+  <g>${tuftBig(1690, 1092, 1.1, "leaf2")}${fern(660, 1092, 1.2, "leaf2")}${fern(1560, 1096, 1.1)}</g>
+</svg>`;
 
 // ---------- looking after them: drawings ----------
 // Food and tools, each in a 120 x 120 box.
@@ -551,6 +601,12 @@ const foodPic = (k, cls = "") => `<svg class="food ${cls}" viewBox="0 0 120 120"
 const BUBBLE = `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#dff5ff" opacity=".72"/><circle cx="20" cy="20" r="17" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M10 16q3-7 9-8" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/></svg>`;
 const FOAM = `<svg viewBox="0 0 60 60" aria-hidden="true"><g fill="#fff"><circle cx="30" cy="32" r="18"/><circle cx="14" cy="34" r="12"/><circle cx="46" cy="34" r="12"/><circle cx="22" cy="18" r="12"/><circle cx="40" cy="18" r="11"/><circle cx="30" cy="48" r="11"/></g><g fill="#cfeefb"><circle cx="24" cy="30" r="5"/><circle cx="42" cy="38" r="4"/><circle cx="37" cy="20" r="3.6"/><circle cx="16" cy="38" r="3"/></g></svg>`;
 const MUD = `<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M30 6c8-2 10 6 17 7 8 2 9 9 6 15 3 6 2 13-5 15-3 7-9 9-16 6-7 5-15 3-17-5C7 42 3 35 7 29c-3-8 1-14 9-14 2-7 7-10 14-9z" fill="#7a5233" stroke="#f6e6cd" stroke-opacity=".75" stroke-width="3"/><path d="M20 20c5-6 12-6 17-3" stroke="#a97b52" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="38" cy="36" r="4.5" fill="#5f3e25"/><circle cx="25" cy="38" r="3" fill="#5f3e25"/></svg>`;
+// For a card: the muddy puddle that it stands in when it needs a bath, 200 x 40, and the paddling pool it has one in, 300 x 110, with
+// the water around the middle. MURK is the mud in that water, which the shower washes away.
+const PUDDLE = `<svg viewBox="0 0 200 40" aria-hidden="true"><path d="M12 22C8 12 34 13 46 8c18-7 34 0 54-3 24-4 42 0 54 4 16 1 34 5 34 14 2 9-20 8-34 12-18 5-34 1-52 3-26 2-44 0-58-4-18-1-31-4-32-12z" fill="#7a5233"/><path d="M26 22c0-7 22-7 34-10 16-4 28 0 42-2 20-2 34 0 44 3 14 1 28 4 28 9 0 6-16 5-28 8-16 3-30 1-44 2-22 1-36 0-48-3-14 0-28-2-28-7z" fill="#94693f"/><path d="M52 18q14-5 30-3M118 27q16 2 30-3" stroke="#b98a5e" stroke-width="3.500" stroke-linecap="round" fill="none"/><ellipse cx="7" cy="31" rx="6" ry="2.600" fill="#7a5233"/><ellipse cx="190" cy="12" rx="7" ry="2.800" fill="#7a5233"/></svg>`;
+const MURK = `<svg class="murk" viewBox="0 0 300 110" aria-hidden="true"><g fill="#7a5233"><path d="M66 66v14a6 6 0 0 0 12 0v-1a4.500 4.500 0 0 1 9 0v10a6 6 0 0 0 12 0V68zM204 70v17a6 6 0 0 0 12 0v-6a4.500 4.500 0 0 1 9 0v2a6 6 0 0 0 12 0V64zM142 72v14a6 6 0 0 0 12 0V72z"/><ellipse cx="150" cy="50" rx="119" ry="30"/></g><ellipse cx="150" cy="53" rx="116" ry="26" fill="#94693f"/><path d="M62 52q12-6 24 0t24 0M190 62q12-6 24 0t24 0M118 70q10-5 20 0t20 0M196 42q9-4 18 0t18 0" stroke="#b98a5e" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M96 63c4-9 16-10 24-5-6 8-16 10-24 5z" fill="#6fae4a"/><path d="M99 63q9-1 17-4" stroke="#4c8733" stroke-width="1.800" stroke-linecap="round" fill="none"/></svg>`;
+const POOL = `<svg class="pool" viewBox="0 0 300 110" aria-hidden="true"><ellipse cx="150" cy="70" rx="149" ry="39" fill="#0b3b22" opacity=".17"/><ellipse cx="150" cy="57" rx="147" ry="43" fill="#ff8f77"/><path d="M3 57c0 24 66 47 147 47s147-23 147-47c0 14-60 34-147 34S3 71 3 57z" fill="#e36a52"/><path d="M17 54a133 36.500 0 0 0 266 0" fill="none" stroke="#fff" stroke-width="12" stroke-dasharray="30 34" stroke-dashoffset="-20"/><ellipse cx="150" cy="50" rx="119" ry="30" fill="#2f9bc8"/><ellipse cx="150" cy="53" rx="116" ry="26" fill="#58bfe6"/><path d="M66 50q12-6 24 0t24 0M186 62q12-6 24 0t24 0M150 40q9-4 18 0t18 0" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".6"/></svg>`;
+const SUDS = `<svg class="suds" viewBox="0 0 300 110" aria-hidden="true"><g fill="#fff">${[[58, 50, 20, 9], [92, 40, 24, 10], [120, 60, 26, 11], [150, 44, 30, 12], [182, 62, 27, 11], [212, 42, 24, 10], [242, 52, 20, 9], [150, 70, 22, 8]].map(([x, y, a, b]) => `<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}"/>`).join("")}</g><g fill="#cfeefb"><circle cx="92" cy="40" r="5"/><circle cx="154" cy="46" r="6"/><circle cx="206" cy="44" r="4"/><circle cx="122" cy="61" r="4"/><circle cx="186" cy="62" r="5"/></g></svg>`;
 const SPONGE = `<path d="M16 46q0-14 14-14h60q14 0 14 14v34q0 14-14 14H30q-14 0-14-14z" fill="#ffd24a"/><path d="M16 66h88v14q0 14-14 14H30q-14 0-14-14z" fill="#f0b028"/><g fill="#e09a1c"><circle cx="36" cy="50" r="6"/><circle cx="58" cy="44" r="4"/><circle cx="80" cy="54" r="7"/><circle cx="50" cy="60" r="4"/><circle cx="92" cy="74" r="4"/><circle cx="40" cy="78" r="5"/><circle cx="68" cy="76" r="6"/></g><g fill="#fff"><circle cx="24" cy="30" r="11"/><circle cx="42" cy="22" r="14"/><circle cx="64" cy="24" r="12"/><circle cx="82" cy="30" r="9"/></g>`;
 const SHOWER = `<path d="M78 112C104 96 108 60 96 34" stroke="#8fa3b0" stroke-width="13" stroke-linecap="round" fill="none"/><path d="M92 40L64 14q-8-6-16 2L18 46q-8 8-2 16l6 6L94 42z" fill="#4fb3d9"/><path d="M22 68L96 42q4 8-2 14L38 86q-8 4-14-2z" fill="#2f8bb2"/><g stroke="#6cc9f0" stroke-width="7" stroke-linecap="round"><path d="M30 92l-6 12M48 88l-6 14M66 78l-6 14"/></g>`;
 // The brush's head is at the top left, where the finger is.
@@ -591,7 +647,23 @@ const SMILES = {
       <path d="M140 146h120l-14 66q-46 22-92 0z" fill="#7a2230"/><g fill="var(--d)"><path d="M96 128c30-16 58-4 66 18 6 34 14 56 36 76l-4 26C140 256 78 212 96 128z"/><path d="M304 128c-30-16-58-4-66 18-6 34-14 56-36 76l4 26c54 8 116-36 98-120z"/></g><g stroke="#fff" stroke-width="8" stroke-linecap="round" fill="none" opacity=".25"><path d="M112 148c-2 28 6 48 22 64M288 148c2 28-6 48-22 64"/></g>` }),
 };
 
-// ---------- a packet for the album ----------
+// ---------- fruit, for the second sanctuary ----------
+// Each in a 120 x 120 box. n is how it is asked for, c the colour of its crumbs.
+const FRUIT = {
+  strawberry: { n: "a strawberry", c: "#ee4b4b", art: `<path d="M60 36C84 22 106 36 102 62 98 88 74 108 60 112 46 108 22 88 18 62 14 36 36 22 60 36z" fill="#ee4b4b"/><path d="M102 62C98 88 74 108 60 112 50 109 38 101 30 90c40 4 60-22 58-60 11 5 17 17 14 32z" fill="#c22f3a" opacity=".5"/><g fill="#ffe08a">${[[38, 56], [60, 54], [82, 56], [48, 74], [72, 74], [60, 92], [34, 74], [86, 74]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="2.600" ry="4"/>`).join("")}</g><path d="M60 38C50 46 38 46 30 38c8-2 12-6 14-12 6 0 10 2 13 5l1-15h6l1 15c3-3 7-5 13-5 2 6 6 10 14 12-8 8-22 8-32 0z" fill="#4fae55"/><path d="M29 50q3-8 10-11" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".55"/>` },
+  banana: { n: "a banana", c: "#ffd23f", art: `<path d="M26 14l11-3 5 12c2 34 26 60 62 64l7 9-5 9C54 112 18 74 26 14z" fill="#ffd23f"/><path d="M111 96l-5 9C54 112 18 74 26 14l6-2C28 64 58 98 111 96z" fill="#e5a51e"/><path d="M26 14l11-3 4 9-14 4zM104 87l7 9-5 9-6-3z" fill="#6f4a22"/><path d="M50 40c6 20 18 34 36 42" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".6"/>` },
+  pear: { n: "a pear", c: "#b7d84b", art: `<path d="M60 26c14 0 18 12 20 26 3 14 18 22 18 38 0 18-16 24-38 24S22 108 22 90c0-16 15-24 18-38 2-14 6-26 20-26z" fill="#b7d84b"/><path d="M60 26c14 0 18 12 20 26 3 14 18 22 18 38 0 18-16 24-38 24-12 0-22-2-29-7 46 4 56-26 40-46-8-12-6-24-11-35z" fill="#85ab25" opacity=".55"/><path d="M60 28c-1-8 1-14 6-19" stroke="#7c5128" stroke-width="6" stroke-linecap="round" fill="none"/>${leafy(62, 20, 30, .7)}<path d="M36 82q-3 10 3 17" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" opacity=".6"/>` },
+  blueberries: { n: "some blueberries", c: "#5a78e0", art: `${leafy(62, 34, 6, .85)}${leafy(56, 34, -150, .8, "#2f8d4b")}${[[36, 72], [84, 72], [60, 50], [60, 92]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="23" fill="#5a78e0"/><path d="M${x + 16} ${y - 16}a23 23 0 0 1-32 32c18 2 32-10 32-32z" fill="#3c51b0" opacity=".6"/><path d="M${x - 7} ${y - 3}l3-6 5 4 5-4 3 6-2 7h-12z" fill="#2f3f94"/><circle cx="${x - 10}" cy="${y - 11}" r="4" fill="#fff" opacity=".6"/>`).join("")}` },
+  mandarin: { n: "a mandarin", c: "#ff9a35", art: `<circle cx="60" cy="68" r="44" fill="#ff9a35"/><path d="M96 43a44 44 0 0 1-62 60c36 4 66-24 62-60z" fill="#dd6f12" opacity=".5"/><path d="M60 28v8" stroke="#7c5128" stroke-width="7" stroke-linecap="round"/>${leafy(60, 30, 18, 1)}<g fill="#dd6f12" opacity=".5"><circle cx="52" cy="84" r="2.500"/><circle cx="70" cy="92" r="2.500"/><circle cx="82" cy="70" r="2.500"/><circle cx="64" cy="66" r="2.500"/><circle cx="40" cy="70" r="2.500"/></g><path d="M29 60q5-17 20-22" stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none" opacity=".6"/>` },
+  watermelon: { n: "some watermelon", c: "#ff5f73", art: `<path d="M8 44h104c0 34-22 62-52 62S8 78 8 44z" fill="#3f9b4b"/><path d="M15 44h90c0 30-19 54-45 54S15 74 15 44z" fill="#e9f7d2"/><path d="M21 44h78c0 26-16 47-39 47S21 70 21 44z" fill="#ff5f73"/><path d="M99 44c0 26-16 47-39 47-9 0-17-3-23-9 32 2 48-16 48-38z" fill="#d93a55" opacity=".45"/><g fill="#33262c">${[[40, 56], [60, 54], [80, 56], [50, 70], [70, 70], [60, 82]].map(([x, y]) => `<path d="M${x} ${y - 5}q5 6 0 10-5-4 0-10z"/>`).join("")}</g>` },
+  grapes: { n: "some grapes", c: "#a062d8", art: `<path d="M60 8v18" stroke="#7c5128" stroke-width="7" stroke-linecap="round"/>${leafy(60, 22, 20, 1)}${leafy(60, 22, -146, .7, "#2f8d4b")}${[[34, 42], [60, 38], [86, 42], [46, 62], [74, 62], [60, 84], [33, 64], [87, 64], [60, 60], [48, 84], [73, 84], [60, 104]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="14.500" fill="${i % 3 ? "#a062d8" : "#8747c0"}"/><circle cx="${x - 5}" cy="${y - 5}" r="3.500" fill="#fff" opacity=".6"/>`).join("")}` },
+  pineapple: { n: "a pineapple", c: "#ffc22e", art: `<g fill="#3f9b4b"><path d="M60 40C44 36 34 26 32 12c12 4 20 10 24 18C54 20 55 10 60 2c5 8 6 18 4 28 4-8 12-14 24-18-2 14-12 24-28 28z"/></g><path d="M60 34C54 24 54 14 60 6c6 8 6 18 0 28z" fill="#6cc24a"/><path d="M60 34c20 0 30 16 30 40s-10 40-30 40-30-16-30-40 10-40 30-40z" fill="#ffc22e"/><path d="M90 74c0 24-10 40-30 40-9 0-16-3-21-10 26 4 42-20 34-66 11 6 17 18 17 36z" fill="#d98e12" opacity=".5"/><path d="M36 52l44 50M32 72l34 40M52 36l37 42M84 52l-44 50M88 72l-34 40M68 36L31 78" stroke="#c67c0c" stroke-width="3.500" stroke-linecap="round" opacity=".7"/>` },
+};
+const fruitPic = (k) => `<svg class="food" viewBox="0 0 120 120" aria-hidden="true">${FRUIT[k].art}</svg>`;
+// The bowl it goes in.
+const DISH = `<svg class="dish" viewBox="0 0 240 110" aria-hidden="true"><ellipse cx="120" cy="100" rx="92" ry="9" fill="#0b3b22" opacity=".18"/><ellipse cx="120" cy="26" rx="112" ry="22" fill="#2f8bb2"/><ellipse cx="120" cy="28" rx="98" ry="15" fill="#1f6f92"/><path d="M8 26c0 44 36 76 112 76s112-32 112-76c-12 14-56 22-112 22S20 40 8 26z" fill="#4fb3d9"/><path d="M232 26c0 44-36 76-112 76-20 0-38-2-53-7 82 6 128-18 142-54 11-4 19-9 23-15z" fill="#2f8bb2" opacity=".6"/><g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity=".9"><path d="M46 66l13 12 13-12 13 14 14-13 14 14 14-13 14 13 13-14 13 11"/></g></svg>`;
+
+// ---------- a pack for the album ----------
 // r is how rare the card inside is (the foil gives it away), torn is how far it has been ripped open, 0 to 3.
 const FOIL = [null, ["#ff8a73", "#dc4f3b"], ["#45bd84", "#1b7f50"], ["#6a92fb", "#3355c6"], ["#ffd353", "#d58d00"]];
 const PACKET = (r, torn = 0) => {
@@ -604,24 +676,23 @@ const PACKET = (r, torn = 0) => {
     <path d="M80 62l15 30.5 33.500 4.900-24.200 23.600 5.700 33.400L80 138.600 50 154.400l5.700-33.400L31.500 97.400 65 92.500z" fill="#fff" stroke="${b}" stroke-width="5" stroke-linejoin="round"/><path d="M71 106c0-12 18-12 18-.5 0 7.500-9 7.500-9 15M80 130v.5" fill="none" stroke="${b}" stroke-width="7" stroke-linecap="round"/>
     ${torn > 2 ? "" : `<g${torn ? ` transform="rotate(${torn * 7} 148 40)"` : ""}><path d="M12 40V14${"l8.500-8 8.500 8".repeat(8)}V40z" fill="${b}"/><path d="${fold(18)}" stroke="#fff" stroke-width="2" opacity=".3"/></g>`}</svg>`;
 };
-// Stands where a picture would be.
-const NOPIC = `<svg class="np" viewBox="0 0 48 40" aria-hidden="true"><rect x="2" y="2" width="44" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="15" cy="14" r="4" fill="currentColor"/><path d="M6 33l12-12 7 7 7-9 11 14z" fill="currentColor"/></svg>`;
 
 // ---------- the animals ----------
 // Five kinds, each strong against one and careful of another, in a ring:
 // water > fire > leaf > stone > sky > water.
 const KINDS = {
-  leaf: { n: "Leaf", c: ["#5cb84f", "#e0f6d0", "#2c7434"], beats: "stone", why: "Roots can crack a rock",
+  leaf: { n: "Leaf", a: "leaves", c: ["#5cb84f", "#e0f6d0", "#2c7434"], beats: "stone", why: "Roots can crack a rock",
     i: "M20.5 3C10 3 4 8 4 15c0 1.3.2 2.5.6 3.5L2.8 20.7l1.5 1.3 1.9-2.2c1.2.8 2.7 1.2 4.3 1.2C17 21 21.5 14 20.5 3zM7.4 17.3C9 13.3 12 10.3 16 8.3c-3 3-5.4 6-6.9 9.9-.6-.2-1.2-.5-1.7-.9z" },
-  fire: { n: "Fire", c: ["#ff8746", "#ffe8d3", "#b3441a"], beats: "leaf", why: "Fire burns up leaves",
+  fire: { n: "Fire", a: "fire", c: ["#ff8746", "#ffe8d3", "#b3441a"], beats: "leaf", why: "Fire burns up leaves",
     i: "M12.6 1.8c.8 4.2 6.2 6.4 6.2 12.4a6.8 6.8 0 0 1-13.6 0c0-3.4 2.2-4.7 2.8-7.8 1.6.9 2.3 2.2 2.4 3.8 1.7-2 2.5-5 2.2-8.4zM12 20c2 0 3.2-1.4 3.2-3.2 0-2-1.6-2.8-2.2-4.6-1.2 1.2-4.2 2.4-4.2 5 0 1.7 1.4 2.8 3.2 2.8z" },
-  water: { n: "Water", c: ["#3fa9e0", "#d9f1fd", "#1b6a98"], beats: "fire", why: "Water puts out fire",
+  water: { n: "Water", a: "splash", c: ["#3fa9e0", "#d9f1fd", "#1b6a98"], beats: "fire", why: "Water puts out fire",
     i: "M12 2C8.2 7.3 5.2 11 5.2 15a6.8 6.8 0 0 0 13.6 0C18.8 11 15.8 7.3 12 2zM8 14.6c.3 2.5 1.6 3.9 4 4.3v1.3c-3.2-.2-5.3-2.4-5.3-5.6z" },
-  stone: { n: "Stone", c: ["#a78c72", "#f2e8da", "#6c5440"], beats: "sky", why: "Mountains stop the wind",
+  stone: { n: "Stone", a: "stones", c: ["#a78c72", "#f2e8da", "#6c5440"], beats: "sky", why: "Mountains stop the wind",
     i: "M8.4 4.5h6.2l6.9 7.3-2.3 7.7H5.2L2.5 12zM9.3 6.3l-1.5 5.4 4.4 1.6 3-5.6z" },
-  sky: { n: "Sky", c: ["#8a86e8", "#e9e8ff", "#4a45ab"], beats: "water", why: "Wind pushes the waves about",
+  sky: { n: "Sky", a: "wings", c: ["#8a86e8", "#e9e8ff", "#4a45ab"], beats: "water", why: "Wind pushes the waves about",
     i: "M2.5 8.2h10.7a1.7 1.7 0 1 0-1.6-2.3H9.4a3.9 3.9 0 1 1 3.8 4.5H2.5zM2.5 12.3h15.3a3.7 3.7 0 1 1-3.5 4.9h2.3a1.5 1.5 0 1 0 1.2-2.7H2.5zM2.5 16.4h8.3a2.7 2.7 0 1 1-2.6 3.6h2.2a.6.6 0 1 0 .4-1.4H2.5z" },
 };
+for (const k in KINDS) KINDS[k].k = k;
 const beatenBy = (k) => Object.keys(KINDS).find((x) => KINDS[x].beats === k);
 // How rare: its name, colour, and how likely it is to be in one of the next eggs.
 const RARITY = [null, { n: "Common", c: "#6f8a80", odds: 8 }, { n: "Uncommon", c: "#249a5d", odds: 4.5 }, { n: "Rare", c: "#4a74ee", odds: 2.2 }, { n: "Legendary", c: "#d98a00", odds: 1 }];
@@ -681,6 +752,7 @@ const ANIMALS = [
     good: "Swooping down as fast as a car.", bad: "Finding its dinner once the moa were gone.", f: "My Māori name is pouākai. I was the biggest eagle that ever lived!" },
 ];
 const SETS = [["dino", "Long, long ago"], ["nz", "Aotearoa New Zealand"]];
+for (const a of ANIMALS) a.kind = KINDS[a.t];
 const BY = Object.fromEntries(ANIMALS.map((a) => [a.id, a]));
 // Once every animal has hatched the eggs start again, with golden ones, then moonlight ones.
 const LOOKS = [
@@ -731,8 +803,10 @@ const PRINT = `<svg class="pr" viewBox="0 0 100 100" aria-hidden="true"><path fi
 const GIFT = `<svg class="gf" viewBox="0 0 120 120" aria-hidden="true"><ellipse cx="60" cy="112" rx="50" ry="7" opacity=".16"/><path d="M14 50h92v54q0 8-8 8H22q-8 0-8-8z" fill="#7a5fd0"/><path d="M74 50h32v54q0 8-8 8H74z" fill="#000" opacity=".1"/><path d="M50 50h20v62H50z" fill="#ffd34d"/><g class="lid"><rect x="8" y="34" width="104" height="22" rx="6" fill="#8f76e6"/><path d="M50 34h20v22H50z" fill="#ffe07a"/><path d="M60 34C46 34 28 30 30 16 32 4 54 8 60 34zM60 34c14 0 32-4 30-18C88 4 66 8 60 34z" fill="#ffd34d"/><path d="M58 30C50 28 38 26 39 18c2-6 14-2 19 12zM62 30c8-2 20-4 19-12-2-6-14-2-19 12z" fill="#e0a51e"/></g></svg>`;
 const GEM = `<path d="M6 .8L11.2 6 6 11.2.8 6z"/>`;
 const gems = (r) => `<span class="gems">${`<svg viewBox="0 0 12 12" aria-hidden="true">${GEM}</svg>`.repeat(r)}</span>`;
-const kindIcon = (k) => `<svg class="ki" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${KINDS[k].i}"/></svg>`;
-const kindDot = (k) => `<span class="kd" style="background:${KINDS[k].c[0]}" title="${KINDS[k].n}">${kindIcon(k)}</span>`;
+// k is one of the five kinds by name, or any kind itself: the cards of an album bring their own.
+const kindOf = (k) => KINDS[k] || k;
+const kindIcon = (k) => `<svg class="ki" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${kindOf(k).i}"/></svg>`;
+const kindDot = (k) => `<span class="kd" style="background:${kindOf(k).c[0]}" title="${esc(kindOf(k).n)}">${kindIcon(k)}</span>`;
 const I = {
   lock: "M12 17a2 2 0 0 0 1-3.7V11h-2v2.3A2 2 0 0 0 12 17zm6-9h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9z",
   home: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
@@ -752,6 +826,7 @@ const I = {
   cloud: "M19.3 10A7.5 7.5 0 0 0 5.3 8 6 6 0 0 0 6 20h13a5 5 0 0 0 .3-10z",
   moon: "M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.4A5.4 5.4 0 0 1 13.4 3.1C12.9 3 12.5 3 12 3z",
   book: "M12 6.5C10.3 5.1 7.9 4.5 5.5 4.5c-1.2 0-2.4.2-3.5.6v13.8c1.1-.4 2.3-.6 3.5-.6 2.4 0 4.8.6 6.5 2 1.7-1.4 4.1-2 6.5-2 1.2 0 2.4.2 3.5.6V5.1c-1.1-.4-2.3-.6-3.5-.6-2.4 0-4.8.6-6.5 2zm8 10.2c-.5-.1-1-.1-1.5-.1-1.9 0-3.9.4-5.5 1.2V7.9c1.5-.9 3.5-1.4 5.5-1.4.5 0 1 0 1.5.1z",
+  flag: "M5 2.500h2.400v19H5zM8.600 3.500h11.900l-3.400 4.700 3.400 4.800H8.600z",
   swap: "M17.7 6.3A8 8 0 0 0 4.1 11h2.1a6 6 0 0 1 10-3.3L13 11h8V3zM19.9 13h-2.1a6 6 0 0 1-10 3.3L11 13H3v8l3.3-3.3A8 8 0 0 0 19.9 13z",
   thumb: "M2 21h3.5V9.5H2zm20-10.4a2 2 0 0 0-2-2h-6l1-4.5V3.8c0-.4-.2-.8-.4-1.1L13.5 1.7 7.3 8c-.4.4-.6.9-.6 1.4V19a2 2 0 0 0 2 2h8.5c.8 0 1.5-.5 1.8-1.2l2.9-6.6c.1-.3.1-.5.1-.8z",
   one: "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 20.5c0-3.6 3.6-6 8-6s8 2.4 8 6z",
@@ -774,6 +849,8 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":
 const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 const P2 = (n) => String(n).padStart(2, "0");
 const isoDay = (d = new Date()) => d.getFullYear() + "-" + P2(d.getMonth() + 1) + "-" + P2(d.getDate());
+const upper = (t) => t[0].toUpperCase() + t.slice(1);
+const an = (n) => (/^[AEIOU]/i.test(n) ? "an " : "a ") + n;
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 const clock = (at) => { const m = /T(\d\d):(\d\d)/.exec(at || ""); if (!m) return ""; const h = +m[1]; return ((h + 11) % 12 + 1) + ":" + m[2] + (h < 12 ? " am" : " pm"); };
 const int = (v, d = 0) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; };
@@ -794,14 +871,38 @@ function readReward(i) {
   return { uid: i.uid, name: i.summary, icon: f.icon || "🎁", stars: Math.max(1, int(f.stars, 1)), check: f.check === "yes", once: f.once === "yes", away: i.status === "completed" };
 }
 function readLog(i) { const f = fields(i.description); return { ...f, uid: i.uid, name: i.summary, icon: f.icon || "⭐", stars: int(f.stars), at: f.at || "" }; }
+// What is kept with each one: which kinds it has beaten, its last day of battles, how it was last looked after, and its hearts.
+function readLife(f) {
+  const beat = {}, p = /^(\S+) (\d+)$/.exec(f.played || "") || [], [day, ...did] = (f.care || "").split(" ");
+  for (const [, k, n] of (f.beat || "").matchAll(/([a-z]+) (\d+)/gi)) beat[k] = int(n);
+  return { beat, wins: Object.values(beat).reduce((x, y) => x + y, 0), played: { day: p[1] || "", n: int(p[2]) }, care: { day, did }, hearts: int(f.hearts) };
+}
 function readAnimal(i) {
-  const f = fields(i.description), beat = {}, p = /^(\S+) (\d+)$/.exec(f.played || "") || [], [day, ...did] = (f.care || "").split(" ");
-  for (const [, k, n] of (f.beat || "").matchAll(/([a-z]+) (\d+)/g)) if (KINDS[k]) beat[k] = int(n);
-  return { uid: i.uid, name: i.summary, id: BY[f.species] ? f.species : ANIMALS[0].id, look: Math.min(LOOKS.length - 1, int(f.look)), n: int(f.n), hatched: f.hatched || "",
-    beat, wins: Object.values(beat).reduce((x, y) => x + y, 0), played: { day: p[1] || "", n: int(p[2]) }, care: { day, did }, hearts: int(f.hearts) };
+  const f = fields(i.description);
+  return { uid: i.uid, name: i.summary, id: BY[f.species] ? f.species : ANIMALS[0].id, look: Math.min(LOOKS.length - 1, int(f.look)), n: int(f.n), since: f.hatched || "", ...readLife(f) };
 }
 const writeJob = (j) => ["icon: " + j.icon, "stars: " + j.stars, "when: " + j.when, j.days && j.days.length && j.days.length < 7 ? "days: " + j.days.join(",") : "", j.check ? "check: yes" : "", j.once ? "once: yes" : ""].filter(Boolean).join("\n");
 const writeReward = (r) => ["icon: " + r.icon, "stars: " + r.stars, r.check ? "check: yes" : "", r.once ? "once: yes" : ""].filter(Boolean).join("\n");
+
+// ---------- badges ----------
+// Badges for the kinds of card an album can have, 24 x 24. Its list says which kind gets which.
+const turned = (n, a, r) => Array.from({ length: n }, (_, i) => a.map(([x, y], j) => { const t = i * 2 * Math.PI / n, c = Math.cos(t), s = Math.sin(t); return `${j ? "L" : "M"}${(12 + x * c - y * s).toFixed(2)} ${(12 + x * s + y * c).toFixed(2)}`; }).join("") + "z").join("") + (r || "");
+const dot = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0-${r * 2} 0z`;
+const BADGES = {
+  paw: `M12 11.2c3 0 6.200 3.400 6.200 6.500 0 2-1.500 3.100-3.200 3.100-1.200 0-1.900-.6-3-.6s-1.800.6-3 .6c-1.700 0-3.200-1.100-3.200-3.100 0-3.100 3.200-6.500 6.200-6.500z${dot(4.6, 11, 2.2)}${dot(9, 6, 2.4)}${dot(15, 6, 2.4)}${dot(19.4, 11, 2.2)}`,
+  leaf: KINDS.leaf.i, flame: KINDS.fire.i, drop: KINDS.water.i, stone: KINDS.stone.i, wind: KINDS.sky.i,
+  bolt: "M13.500 1.500L5 13.500h5.500L9 22.500l9.500-13h-5.800z",
+  flake: turned(6, [[-1.1, 0], [-1.1, -10.5], [1.1, -10.5], [1.1, 0]]) + turned(6, [[-1.1, -6.2], [-4.2, -8.6], [-3, -10], [0, -7.6], [3, -10], [4.2, -8.6], [1.1, -6.200]]),
+  weights: "M1.500 9.500h2.500v5H1.500zM5 6.500h3.500v11H5zM9.500 10.600h5v2.800h-5zM15.500 6.500H19v11h-3.500zM20 9.500h2.500v5H20z",
+  bubbles: `${dot(9, 14.5, 6.500)}${dot(17.6, 7, 4)}${dot(19, 17.500, 2.500)}${dot(8.400, 4, 2)}M5.800 13.600c.4-1.600 1.500-2.700 3-3.100l-.4-1.300c-2 .5-3.500 2.100-3.900 4.100z`,
+  hill: "M1.500 19.500L8.700 6.200q.8-1.200 1.600 0l3.700 6.500 1.900-2.700q.8-1 1.600 0l5 9.500z",
+  sparkle: "M10 3c.9 5.400 3.200 7.900 8.500 9-5.300 1.100-7.600 3.600-8.500 9-.9-5.400-3.200-7.900-8.500-9C6.800 10.900 9.100 8.400 10 3zM18.700 2c.4 2.300 1.400 3.300 3.600 3.800-2.200.4-3.200 1.500-3.600 3.700-.4-2.200-1.400-3.300-3.600-3.700 2.200-.5 3.200-1.500 3.600-3.800z",
+  bug: "M8.200 7.300C8.400 5 9.900 3.500 12 3.500s3.600 1.500 3.800 3.800zM11.200 8.500v13C7.500 21.200 5.500 18.400 5.500 15c0-2.700 1-5 2.400-6.500zM12.800 8.500h3.300c1.400 1.500 2.400 3.800 2.400 6.500 0 3.400-2 6.200-5.700 6.500zM2 9.500l2.700 1.300-.6 1.300-2.700-1.300zM22 9.500l-2.700 1.300.6 1.300 2.700-1.300zM1.500 15h2.800v1.500H1.500zM19.700 15h2.800v1.500h-2.800z",
+  ghost: `M12 2.300A7.700 7.700 0 0 0 4.300 10v11.700l2.600-2 2.500 2 2.600-2 2.600 2 2.500-2 2.600 2V10A7.700 7.700 0 0 0 12 2.300z${dot(9.100, 10, 1.600)}${dot(14.900, 10, 1.600)}`,
+  tail: "M3.500 21.500C2 12 7.500 3.500 20.500 2.500c-1.800 1.700-2.700 3.300-2.800 5.200-1.700-.6-3.200-.2-4.300 1.300-1.900-.6-3.400 0-4.400 1.700l2.200 1.300-3 1 1.800 1.800-3.200.6C5.500 17.300 4.500 19.300 3.500 21.500z",
+  cog: turned(8, [[-2, -7], [-1.500, -10.800], [1.500, -10.800], [2, -7]]) + dot(12, 12, 7.600) + dot(12, 12, 3),
+  flower: turned(5, [[-.5, -3], [-3.600, -5.400], [-3.300, -9], [0, -10.600], [3.300, -9], [3.600, -5.400], [.5, -3]]) + dot(12, 12, 2.500),
+};
 
 // ---------- battles: the rules ----------
 // Friendly ones. An animal that runs out of hearts has a nap, and nothing is ever lost.
@@ -823,7 +924,8 @@ const beatenMove = (m) => (m + 2) % 3; // the one that m beats
 const answerTo = (m) => (m + 1) % 3; // the one that beats m
 const bestMove = (a) => MOVES.reduce((b, v, i) => (a.s[v.s] > a.s[MOVES[b].s] ? i : b), 0);
 const heartsOf = (a) => 5 + Math.ceil(a.s[2] / 3);
-const powerOf = (a, m, other) => (m === SPECIAL || a.s[MOVES[m].s] >= 7 || m === bestMove(a) ? 2 : 1) + (KINDS[a.t].beats === other.t ? 1 : 0);
+const strong = (a, b) => [].concat(a.kind.beats).includes(b.kind.k); // a kind beats one other, or a few
+const powerOf = (a, m, other) => (m === SPECIAL || a.s[MOVES[m].s] >= 7 || m === bestMove(a) ? 2 : 1) + (strong(a, other) ? 1 : 0);
 const total = (a) => a.s.reduce((n, x) => n + x);
 
 // One turn. win says who got through (0 or 1, or -1 for neither or both), lost is the hearts each gives up.
@@ -848,7 +950,8 @@ function visitorMove(a, last) {
 // better than the child's best animal it may be.
 const LEVELS = [{ wins: 0, shows: 1, less: 1, special: 0, reach: 3, hint: true }, { wins: 6, shows: .65, less: 0, special: 4, reach: 6 }, { wins: 20, shows: .35, less: -1, special: 3, reach: 99 }];
 
-// What each animal calls its strong, fast and clever moves, and its special.
+// What each animal calls its strong, fast and clever moves, and its special. A card brings its own.
+const tricksOf = (s) => s.tricks || TRICKS[s.id];
 const TRICKS = {
   rex: ["Big stomp", "Thunder run", "Good sniff", "Mighty roar"],
   tri: ["Head push", "Gallop", "Frill flash", "Three-horn charge"],
@@ -907,7 +1010,6 @@ const CARE = {
   moa: { eats: "leaves", no: "fish meat worm moth", say: "Moa ate leaves and twigs.", shine: "Birds have no teeth. This beak could snip off twigs!", smile: "beak", mouth: [192, 34], mud: "120,76 32,104 80,122 136,36 62,84 112,110 54,114", beak: ["#f3dfb2", "#c9ab6d"] },
   pouakai: { eats: "meat", no: "fern leaves kowhai berries", say: "Pouākai ate meat.", shine: "Birds have no teeth. What a big hooked beak!", smile: "beak", mouth: [152, 50], mud: "94,38 96,146 170,34 32,34 108,98 58,66 150,70", beak: ["#ffc63d", "#d0901a"] },
 };
-const mouthOf = (a) => { const c = CARE[a.id], k = c.smile; return k === "sharp" || k === "flat" ? SMILES.teeth(k === "sharp") : k === "jaws" ? SMILES.jaws() : SMILES.beak(c, k === "thin" ? .6 : 1); };
 const places = (text) => text.split(" ").map((p) => p.split(",").map(Number));
 
 // A job of the child's own that is the same thing, told by its picture. Doing it first makes an animal extra happy.
@@ -926,53 +1028,85 @@ const homeOf = (a) => { const [x, y, w] = HOMES[a.id]; return a.look ? [x + w * 
 // Where new things can go.
 const PLOTS = [[230, 560, 150], [820, 548, 140], [960, 560, 140], [1210, 536, 140], [1450, 556, 142], [1680, 620, 160],
   [190, 720, 180], [590, 700, 176], [930, 720, 180], [1380, 730, 180], [1660, 716, 170],
-  [150, 936, 210], [430, 900, 200], [720, 884, 206], [1056, 1056, 200], [358, 1062, 164], [564, 1062, 164], [848, 1062, 200], [1412, 1062, 200], [1600, 1056, 204]];
+  [150, 936, 210], [430, 900, 200], [720, 884, 206], [1056, 1056, 200], [358, 1062, 164], [564, 1062, 164], [848, 1062, 200], [1412, 1062, 200], [1664, 966, 160]];
 
 // ---------- an album of cards from somewhere else ----------
-// As well as its own animals the page can keep an album. Its cards come out of packets, and a packet comes every
-// so many stars, just as an egg does. What the cards are is not in this file: it is in a list on the house's own
+// As well as its own animals the page can keep an album. Its cards come out of packs, a few in each, and a pack is one of
+// the things that stars can be swapped for. What the cards are is not in this file: it is in a list on the house's own
 // server (album: {list: /local/sam-album.json}). If the list says where the pictures are, each one is shown straight
-// from the website it belongs to, once the child has found it: whole, still, and with a credit. Nothing is copied or
-// kept, no request says where it came from, and a card whose picture won't come still works.
+// from the website it belongs to, once the child has found it or it comes to visit: whole, still, and with a credit.
+// Nothing is copied or kept, no request says where it came from, and a card whose picture won't come still works.
+// Whatever happens in the sanctuary or in a battle happens behind the picture or around it, never on it.
 //
 //   { "name": "Stamps", "first": 3, "pages": 5, "picture": "https://example.org/large/{000}.png", "small": "…", "credit": "…",
-//     "site": "https://example.org", "blank": "…", "kinds": { "Bird": "#4a90dc" }, "powers": [["Size", "#e5586b", "is very big"]],
+//     "site": "https://example.org", "kinds": { "Bird": "#4a90dc" }, "powers": [["Size", "#e5586b", "is very big"]],
 //     "even": "is good at a bit of everything", "small_one": [55, "is little and still learning"], "full": 150,
-//     "cards": [{ "no": 3, "n": "Kiwi", "k": ["Bird"], "r": 2, "p": [40], "f": 3, "say": "Keywee", "b": "can't fly" }] }
+//     "cards": [{ "no": 3, "n": "Kiwi", "k": ["Bird"], "r": 2, "p": [40], "f": 3, "a": [["kiwi", 1.1]], "b": "can't fly" }] }
 //
-// first is the card in the very first packet. {000} is the card's number. f is the number of the first of its family.
-// b is something about it, to follow its name. Without one it is described by its highest power.
+// first is a card in the very first pack. {000} is the card's number. The pictures should have nothing behind them, because
+// they stand straight on the grass; small is the same one for places no bigger than a thumb. f is the number of the first of
+// its family. b is something about it, to follow its name. Without one it is described by its highest power. a is the noise it
+// makes, put together from the sounds (TAKES), each [which, how fast, when in seconds, how loud]. Without one it has a tune.
+//
+// With two more things the cards get a sanctuary of their own and can battle, by the same rules as the animals:
+//   "types": { "Bird": { "i": "wind", "a": "wings", "at": "sky", "spot": "high", "beats": ["Bug"], "moves": ["Flap", "Swoop", "Loop", "Dive"] } }
+//            i is a badge (BADGES), a the sound of its special (TAKES), at a place close up (PLACES), spot where it likes to be
+//            (SPOTS), and moves are what it calls its strong, fast and clever move and its special
+//   on a card "s": [4, 7, 3, 6], how strong, fast, tough and clever it is, out of ten. It may have "t", the kind it battles
+//            as (left out, its first one), and "x", a special of its own
 const albums = new Map();
-function albumFrom(url, seed) {
-  const key = url + "|" + seed;
+const blend = (a, b, part) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - part) + parseInt(b.slice(i, i + 2), 16) * part).toString(16).padStart(2, "0")).join("");
+function albumFrom(url, seed, size) {
+  const key = url + "|" + seed + "|" + size;
   if (!albums.has(key)) {
     const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); }).then((d) => {
       const cards = (d.cards || []).filter((c) => c.no && c.n);
       if (!cards.length) throw new Error("no cards in " + url);
-      for (const c of cards) { c.r = Math.min(4, Math.max(1, int(c.r, 1))); c.k = c.k || []; c.p = c.p || []; c.f = c.f || c.no; }
-      return { kinds: {}, powers: [], pages: 1, full: 100, ...d, cards, by: new Map(cards.map((c) => [c.no, c])), order: dealOrder(cards, seed, d.first) };
+      const al = { kinds: {}, powers: [], pages: 1, full: 100, ...d, cards, by: new Map(cards.map((c) => [c.no, c])) }, sorts = {};
+      for (const [k, t] of Object.entries(d.types || {})) { const c = al.kinds[k] || "#6f8a80"; sorts[k] = { k, n: k, c: [c, blend(c, "#ffffff", .8), blend(c, "#10231c", .42)], beats: [], moves: [], ...t, i: BADGES[t.i] || BADGES.sparkle }; }
+      for (const c of cards) {
+        c.r = Math.min(4, Math.max(1, int(c.r, 1))); c.k = c.k || []; c.p = c.p || []; c.f = c.f || c.no;
+        const kind = sorts[c.t || c.k[0]]; Object.assign(c, { al, id: "c" + c.no, v: 1 });
+        if (kind) Object.assign(c, { t: kind.k, kind, tricks: [...kind.moves.slice(0, 3), c.x || kind.moves[3]] });
+      }
+      // It is only a second sanctuary if every card can live there.
+      al.alive = cards.every((c) => c.kind && c.s && c.s.length === 4); al.sorts = [...new Set(cards.map((c) => c.kind))].filter(Boolean).sort((a, b) => (a.n < b.n ? -1 : 1));
+      al.order = dealOrder(cards, seed, d.first, size);
+      return al;
     });
     p.catch(() => albums.delete(key));
     albums.set(key, p);
   }
   return albums.get(key);
 }
-// Which card is in which packet. Like the eggs, it is worked out from the child's name, so every screen agrees, and
+// Which cards are in which pack. Like the eggs, it is worked out from the child's name, so every screen agrees, and
 // nothing comes twice. Each sort is spread evenly over the album, so the luck never runs dry: there is a rare one or
-// better in every ten or so, and the legendary ones are far apart, with none in the first few packets.
-function dealOrder(cards, seed, first) {
+// better in every three or four packs, and the legendary ones are far apart, with none in the first few. No pack holds
+// only common ones for as long as there are others to go round, and the best in a pack is turned over last.
+function dealOrder(cards, seed, first, size = 1) {
   const luck = (c, s = "") => chance(`${seed}/album/${s}${c.no}`), mix = (l) => [...l].sort((a, b) => luck(a) - luck(b)), of = (r) => mix(cards.filter((c) => c.r === r));
   const at = new Map(), spread = (l, sway) => l.forEach((c, i) => at.set(c, (i + .5 + (luck(c, "at") - .5) * sway) / l.length));
   const top = of(4), best = of(3), each = (top.length + best.length) / (top.length || 1);
   top.forEach((c, i) => best.splice(Math.max(1, Math.floor((i + .5 + (luck(c, "of") - .5) * .6) * each)), 0, c));
   spread(best, .5); spread(of(2), 1); spread(of(1), 1);
   const out = [...cards].sort((a, b) => at.get(a) - at.get(b)), one = out.findIndex((c) => c.no === first);
-  return one > 0 ? [...out.splice(one, 1), ...out] : out;
+  if (one > 0) out.unshift(...out.splice(one, 1));
+  const packs = Array.from({ length: Math.ceil(out.length / size) }, (_, i) => out.slice(i * size, (i + 1) * size)), good = (p) => p.filter((c) => c.r > 1 && c.no !== first);
+  if (size > 1) packs.forEach((p, i) => {
+    if (p.some((c) => c.r > 1)) return;
+    // The nearest pack with one to spare swaps its plainest good one for a common one.
+    const from = packs.map((q, j) => [Math.abs(j - i), q]).filter(([, q]) => good(q).length && q.filter((c) => c.r > 1).length > 1).sort((a, b) => a[0] - b[0])[0]; if (!from) return;
+    const c = good(from[1]).sort((a, b) => a.r - b.r)[0], n = p.length - 1; from[1][from[1].indexOf(c)] = p[n]; p[n] = c;
+  });
+  return packs.flatMap((p) => p.sort((a, b) => a.r - b.r));
 }
-// A card's picture. The page takes away one that won't load, and the frame behind it shows. later: not asked for yet.
-const photo = (al, c, big, later) => {
-  const src = al.picture && ((!big && al.small) || al.picture).replace(/\{(0*)\}/, (_, z) => String(c.no).padStart(z.length, "0"));
-  return `<span class="photo${src ? "" : " gone"}"><i>${NOPIC}${big ? `<small>${esc(al.blank || "This picture won't come just now")}</small>` : ""}</i>${src ? `<img alt="" referrerpolicy="no-referrer" decoding="async" draggable="false" ${later ? "data-" : ""}src="${esc(src)}">` : ""}</span>`;
+// A token stands in for a picture that won't come: a coin in the card's colour, with its badge and its name.
+const token = (al, c) => `<i class="tok" style="--k:${tint(al, c)}"><span>${c.kind ? kindIcon(c.kind) : STAR}</span><b>${esc(c.n)}</b></i>`;
+// A card's picture. The large one, so that it is sharp on a big screen, or the small one where it is no bigger than a thumb. If one
+// won't load the page tries the other, and then shows the token. later: it isn't asked for yet.
+const photo = (al, c, o = {}) => {
+  const at = (url) => url && url.replace(/\{(0*)\}/, (_, z) => String(c.no).padStart(z.length, "0")), large = at(al.picture), small = at(al.small), src = (o.small && small) || large, other = src === large ? small : large;
+  return `<span class="photo${src ? "" : " gone"}">${token(al, c)}${src ? `<img alt="" referrerpolicy="no-referrer" decoding="async" draggable="false"${other ? ` data-other="${esc(other)}"` : ""} ${o.later ? "data-" : ""}src="${esc(src)}">` : ""}</span>`;
 };
 const tint = (al, c) => al.kinds[c.k[0]] || "#6f8a80";
 const bestAt = (al, c) => {
@@ -981,19 +1115,145 @@ const bestAt = (al, c) => {
   return !c.p.length ? "" : c.p.length > 1 && top === Math.min(...c.p) ? al.even || "" : few && top < few[0] ? few[1] : (al.powers[c.p.indexOf(top)] || [])[2] || "";
 };
 const kindLine = (c) => (c.k.length ? `${/^[AEIOU]/.test(c.k[0]) ? "An" : "A"} ${c.k.join(" and ")} type.` : "");
-const readFound = (i) => { const f = fields(i.description); return { uid: i.uid, name: i.summary, no: int(f.no), n: int(f.n), found: f.found || "" }; };
+const readFound = (i) => { const f = fields(i.description); return { uid: i.uid, name: i.summary, no: int(f.no), n: int(f.n), since: f.found || "", look: 0, ...readLife(f) }; };
+// A card that is out and about: its picture, with a soft shadow behind its feet. The picture only ever moves as a whole.
+const figure = (c, o) => `<span class="an figure"><i class="sh"></i>${photo(c.al, c, o)}</span>`;
 function foundCard(al, c, got, have) {
-  const fam = al.cards.filter((x) => x.f === c.f), best = bestAt(al, c), day = got.found && new Date(got.found + "T12:00");
+  const fam = al.cards.filter((x) => x.f === c.f), best = bestAt(al, c), day = got.since && new Date(got.since + "T12:00");
   return `<article class="acard found r${c.r}" style="--k:${tint(al, c)}"><div class="in">
-    <div class="ah"><b>${esc(c.n)}</b><em>No. ${c.no}</em></div><div class="pane">${photo(al, c, true)}</div>
+    <div class="ah"><b>${esc(c.n)}</b>${got.wins ? `<span class="rzp">${rosette(got.wins)}</span>` : ""}${got.hearts ? `<span class="ph"><i>${heartPic}</i>${got.hearts}</span>` : ""}<em>No. ${c.no}</em></div><div class="pane">${photo(al, c)}</div>
     <div class="meta"><span class="types">${c.k.map((k) => `<span style="background:${al.kinds[k] || "#6f8a80"}">${esc(k)}</span>`).join("")}</span><span class="rar" style="background:${RARITY[c.r].c}">${gems(c.r)}${RARITY[c.r].n}</span></div>
     <div class="stats">${al.powers.map(([n, col], i) => `<div><span>${esc(n)}</span><span class="tr"><i style="width:${Math.min(100, c.p[i] / al.full * 100)}%;background:${col}"></i></span><span>${c.p[i]}</span></div>`).join("")}</div>
-    ${fam.length > 1 ? `<div class="fam"><span>Its family</span><div>${fam.map((x) => (x === c ? `<span class="self">${photo(al, x)}</span>` : have.has(x.no) ? `<button data-a="found:${x.no}" aria-label="${esc(x.n)}">${photo(al, x)}</button>` : `<button class="no" data-a="hunt:${x.no}" aria-label="Number ${x.no}, not found yet">?</button>`)).join("")}</div></div>` : ""}
+    ${fam.length > 1 ? `<div class="fam"><span>Its family</span><div>${fam.map((x) => (x === c ? `<span class="self" style="--k:${tint(al, x)}">${photo(al, x, { small: true })}</span>` : have.has(x.no) ? `<button data-a="found:${x.no}" aria-label="${esc(x.n)}" style="--k:${tint(al, x)}">${photo(al, x, { small: true })}</button>` : `<button class="no" data-a="hunt:${x.no}" aria-label="Number ${x.no}, not found yet">?</button>`)).join("")}</div></div>` : ""}
     <div class="lines"><p>${best ? `${esc(c.n)} ${esc(best)}. ` : ""}${day && !isNaN(day) ? `Found on ${day.toLocaleDateString("en-NZ", { day: "numeric", month: "long" })}.` : ""}</p>${al.picture && al.credit ? `<p class="cr">${esc(al.credit)}</p>` : ""}</div>
   </div></article>`;
 }
 
+// ---------- the two worlds ----------
+// The page's own animals have a sanctuary, and so have the cards of an album. Both can be looked after and can battle.
+// Everything that differs between the two is here. The screens only ask: who is it, what does it look like, what does
+// it eat? a is one that has been collected, or a visitor. A card is c, an animal has only an id and a look.
+const spOf = (a) => a.c || BY[a.id];
+const faceOf = (a, o = {}) => (a.c ? figure(a.c, o) : pic(a.id, a.look, o));
+const sortOf = (a) => (a.c ? a.c.k.join(" and ") : animalName(BY[a.id], a.look));
+const placeOf = (a) => place(a.c ? a.c.kind.at : BY[a.id].t);
+const flies = (a) => !a.c && BY[a.id].fly;
+// Where a thought comes out: across from the middle and up from the feet, as parts of its width.
+const headOf = (a) => { if (a.c) return [.3, .92]; const h = BY[a.id].hat; return [h[0] / 200 - .5, (172 - h[1]) / 200]; };
+// The same as places in its picture, for the styles. A thought goes on the side with more room.
+const headAt = (a) => { if (a.c) return `--hx:80%;--hy:101%`; const h = BY[a.id].hat; return `--hx:${h[0] / 2}%;--hy:${(100 - h[1] / 1.8).toFixed(1)}%`; };
+const headLeft = (a) => !a.c && BY[a.id].hat[0] > 138;
+
+// ---------- what it eats ----------
+// An animal eats what it really eats, or ate. A card likes a piece of fruit, another one each day.
+function dietOf(a) {
+  if (!a.c) {
+    const c = CARE[a.id], n = (k) => FOODS[k].n;
+    return { want: c.eats, other: c.no.split(" "), pic: foodPic, n, crumb: (k) => FOODS[k].c, mouth: [c.mouth[0] / 200, c.mouth[1] / 180],
+      ask: `${a.name} is hungry. Which food does ${a.name} eat?`, no: (k) => `${a.name} doesn't eat ${n(k)}.`, yum: `Yum! ${c.say}` };
+  }
+  const all = Object.keys(FRUIT), want = all[Math.floor(chance(`${isoDay()}/fruit/${a.c.no}`) * all.length)], n = (k) => FRUIT[k].n;
+  return { want, other: all.filter((k) => k !== want), pic: fruitPic, n, crumb: (k) => FRUIT[k].c, mouth: [.5, 1.05], bowl: true,
+    ask: `${a.name} would like ${n(want)}. Can you find it?`, no: () => `Not that one. ${a.name} would like ${n(want)}.`, yum: "Yum! Thank you." };
+}
+const wishPic = (op, a) => { if (op !== "feed") return tool(TOOLS[op].art); const d = dietOf(a); return d.pic(d.want); };
+const wishWord = (op, a) => { if (op === "feed") { const d = dietOf(a); return d.n(d.want); } return op === "wash" ? "a wash" : beaky(a) ? "a beak polish" : "clean teeth"; };
+
+// ---------- mud, and pictures that need a bath ----------
+// On an animal mud is well inside its outline and off its face.
+const mudOf = (a) => places(CARE[a.id].mud).map(([x, y]) => ({ x: x / 200, y: y / 180 }));
+const patch = (x, y, s = 26) => MUD.replace("<svg ", `<svg x="${(x - s / 2).toFixed(1)}" y="${(y - s / 2).toFixed(1)}" width="${s}" height="${s}" `);
+// A card's picture is never drawn on. When it needs a bath it stands in a muddy puddle, and in the bath the mud is in the water. These are
+// the parts of it to rub: where each is, and where the foam comes out from behind it (across, down, how wide).
+const PARTS = [
+  { at: [.27, .24], foam: [[.27, .25, .44], [.1, .17, .32], [.26, .03, .27]] }, { at: [.5, .17], foam: [[.5, .2, .42], [.5, -.03, .31]] }, { at: [.73, .24], foam: [[.73, .25, .44], [.74, .03, .27], [.9, .17, .32]] },
+  { at: [.2, .52], foam: [[.25, .55, .46], [.01, .43, .33], [.02, .66, .3]] }, { at: [.5, .5], foam: [[.5, .5, .5], [.38, .01, .26], [.62, .01, .26]] }, { at: [.8, .52], foam: [[.75, .55, .46], [.99, .43, .33], [.98, .66, .3]] },
+  { at: [.3, .8], foam: [[.33, .8, .44], [.09, .86, .35], [.31, .98, .27]] }, { at: [.7, .8], foam: [[.67, .8, .44], [.91, .86, .35], [.69, .98, .27]] },
+];
+// The whole bath, for the layer behind a picture: the pool, the mud in the water, and the foam that is still to come.
+const BATH = () => POOL + MURK + SUDS + PARTS.map((p, n) => p.foam.map(([x, y, w], i) => `<i class="fo" data-p="${n}" style="left:${(x * 100).toFixed(1)}%;top:${(y * 100).toFixed(1)}%;width:${(w * 100).toFixed(1)}%"><b style="rotate:${Math.round(x * 90 + i * 50)}deg">${FOAM}</b></i>`).join("")).join("");
+const muddy = (a, html) => (a.c ? html.replace('<i class="sh"></i>', `$&<i class="pud">${PUDDLE}</i>`)
+  : html.replace(/<\/svg>$/, places(CARE[a.id].mud).map(([x, y]) => patch(x, y)).join("") + "</svg>"));
+
+// ---------- teeth ----------
+// An animal shows its own teeth, beak or jaws. For the cards it is a mirror with somebody's smile in it, always the
+// same one, so that it is nobody's likeness.
+const beaky = (a) => !a.c && ["beak", "thin"].includes(CARE[a.id].smile);
+const MIRROR = ["#b4bbee", "#8d95d6", "#e4e7fd", "#ffd65a"];
+function mouthOf(a) {
+  if (a.c) return { ...SMILES.teeth(false), coat: MIRROR };
+  const c = CARE[a.id], k = c.smile;
+  return { ...(k === "sharp" || k === "flat" ? SMILES.teeth(k === "sharp") : k === "jaws" ? SMILES.jaws() : SMILES.beak(c, k === "thin" ? .6 : 1)), coat: coat(BY[a.id], a.look) };
+}
+const BRUSHING = ["Round and round, nice and gentle.", "Top ones first, then the bottom ones.", "Don't forget the ones at the back!", "Two minutes, twice a day. That's how teeth stay strong!"];
+const shineOf = (a) => (a.c ? BRUSHING[Math.floor(chance(isoDay() + "/teeth/" + a.c.no) * BRUSHING.length)] : CARE[a.id].shine);
+
+// ---------- where they are ----------
+// The shore, 1920 x 1080: across, down (where the feet are) and how wide. Each part suits some kinds best. The ones
+// marked at the end have only sky or sea above them, so a thought there never covers somebody else's picture.
+const SPOTS = {
+  water: [[258, 716, 150, 1], [214, 936, 180], [476, 884, 170]],
+  meadow: [[770, 720, 150, 1], [716, 952, 182], [1010, 802, 160], [966, 1000, 170]],
+  grass: [[1290, 748, 156, 1], [1356, 986, 184]],
+  rocks: [[1632, 716, 152, 1], [1788, 964, 184]],
+  high: [[1104, 590, 130, 1], [1500, 580, 130, 1]],
+};
+const AWAY = 12; // how many of them are out on the shore at once
+const SHORE_PLOTS = [[610, 704, 140], [888, 640, 130], [1240, 568, 128], [1640, 546, 128], [440, 692, 140], [1152, 742, 126], [1168, 934, 168], [1462, 752, 160], [1572, 906, 166],
+  [90, 1062, 150], [250, 1064, 150], [420, 1062, 160], [584, 1066, 138], [762, 1066, 132], [1150, 1068, 150], [66, 800, 118], [1362, 566, 120], [1852, 508, 112]];
+const WORLDS = {
+  animals: { cls: "hills", land: LAND, plots: PLOTS, first: ["apple", "pond", "nest"], tour: "care", garden: "garden" },
+  album: { cls: "shore", land: SHORE, plots: SHORE_PLOTS, first: ["swing", "flowers", "fall"], tour: "shore", garden: "garden2" },
+};
+
+// One world as it is now: who has been collected, who would like something, and what grows there.
+class Side {
+  constructor(st, key) { this.st = st; this.key = key; Object.assign(this, WORLDS[key], { cardy: key === "album" }); this.helper = WORLDS[key].garden; }
+  get list() {
+    if (!this.cardy) return this.st.animals;
+    const al = this.st.al; return al ? this.st.album.filter((a) => a.c || (al.by.has(a.no) && Object.assign(a, { c: al.by.get(a.no), id: "c" + a.no }))) : [];
+  }
+  get title() { return this.cardy ? "My " + this.st.al.name : "My animals"; }
+  get all() { return this.cardy ? this.st.al.cards.length : ANIMALS.length; }
+  get found() { return this.cardy ? this.list.length : new Set(this.st.animals.map((a) => a.id)).size; }
+  get sorts() { return this.cardy ? this.st.al.sorts : Object.values(KINDS); }
+  // What brings somebody new: an egg here, a pack there. Nothing if everything has been found.
+  get next() { return this.st.thing(this.cardy ? "pack" : "egg"); }
+  // A medal for each kind that has been beaten. All of them make a cup, and then a new set begins.
+  get medals() {
+    const l = this.list, n = Object.fromEntries(this.sorts.map((k) => [k.k, l.reduce((s, a) => s + (a.beat[k.k] || 0), 0)]));
+    return { n, cups: Math.min(...Object.values(n)), wins: Object.values(n).reduce((x, y) => x + y, 0) };
+  }
+  // Who would like what today: one meal, one wash and one brush of the teeth, shared out among them.
+  // It is worked out from the date, so every screen agrees and nothing has to run at midnight. One that
+  // came today joins in from tomorrow, so that it never moves a wish that was already there.
+  get wishes() {
+    const t = isoDay(), l = this.list, old = l.filter((a) => a.since < t), all = old.length ? old : l.slice(0, this.cardy ? 3 : 1);
+    const draw = all.map((a) => ({ a, k: chance(t + "/" + a.id + a.look) })).sort((x, y) => x.k - y.k);
+    return draw.length ? WISHES.map((op, i) => { const { a } = draw[i % draw.length]; return { op, a, done: a.care.day === t && a.care.did.includes(op) }; }) : [];
+  }
+  // Hearts from looking after them turn into things for the sanctuary, one for every so many.
+  get hearts() { return this.list.reduce((n, a) => n + a.hearts, 0); }
+  get planted() { return this.st.val(this.helper).split(",").map((x) => x.split(":")).filter(([k, i]) => THINGS[k] && this.plots[i]).map(([k, i]) => ({ k, i: +i })); }
+  get gifts() {
+    const st = this.st, every = st.cfg.gift_every, had = this.planted.length, over = Math.max(0, this.hearts - had * every), full = had >= Object.keys(THINGS).length;
+    return { every, full, n: full || !st.h.states[st.id[this.helper]] ? 0 : Math.floor(over / every), over };
+  }
+  // Who is out today, each with its place: [who, [across, down, how wide]]. All the animals fit. Of the cards it is the
+  // ones that would like something, today's new ones, and others that take turns from day to day.
+  get out() {
+    if (!this.cardy) return this.st.animals.map((a) => [a, homeOf(a)]);
+    const t = isoDay(), l = this.list, wish = new Set(this.wishes.map((w) => w.a)), fresh = l.filter((a) => a.since >= t && !wish.has(a)).slice(3 - AWAY);
+    const rest = l.filter((a) => a.since < t && !wish.has(a)).map((a) => [chance(t + "/out/" + a.c.no), a]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+    const free = Object.entries(SPOTS).flatMap(([z, s]) => s.map((p) => [z, p])), find = (f) => { const i = free.findIndex(f); return i < 0 ? null : free.splice(i, 1)[0][1]; };
+    const take = (a) => { const z = a.c.kind.spot, w = wish.has(a); return find((f) => f[0] === z && (!w || f[1][3])) || find((f) => !w || f[1][3]) || find(() => true); };
+    return [...wish, ...rest.slice(0, AWAY - wish.size - fresh.length), ...fresh].map((a) => [a, take(a)]);
+  }
+  ask(op, data) { return this.st.ask(op, this.cardy ? { side: "album", ...data } : data); }
+}
+
 // ---------- what Home Assistant knows ----------
+const READ = { jobs: readJob, rewards: readReward, log: readLog, animals: readAnimal, album: readFound };
 class Store {
   constructor(cfg, changed) {
     const p = cfg.prefix;
@@ -1009,12 +1269,16 @@ class Store {
       goal: cfg.goal || `input_text.${p}_goal`,
       buddy: cfg.buddy || `input_text.${p}_buddy`,
       garden: cfg.garden || `input_text.${p}_sanctuary`,
+      garden2: cfg.garden2 || `input_text.${p}_second_sanctuary`,
+      egg: cfg.egg_stars || `input_number.${p}_egg_stars`,
+      pack: cfg.pack_stars || `input_number.${p}_pack_stars`,
       theme: cfg.theme || "input_select.seasonal_theme",
       sun: "sun.sun",
     };
     if (cfg.album) this.id.album = cfg.album.entity || `todo.${p}_album`;
     this.script = (cfg.script || `${p}_stars`).replace(/^script\./, "");
     this.order = hatchOrder(cfg.seed || p);
+    this.sides = { animals: new Side(this, "animals"), album: new Side(this, "album") };
     this.jobs = []; this.rewards = []; this.log = []; this.animals = []; this.album = [];
     this.got = {};
     this.subs = {};
@@ -1024,7 +1288,7 @@ class Store {
     const old = this.h;
     this.h = h;
     if (this.live) this.listen();
-    for (const k of ["stars", "earned", "goal", "buddy", "garden", "theme", "sun"]) {
+    for (const k of ["stars", "earned", "goal", "buddy", "garden", "garden2", "egg", "pack", "theme", "sun"]) {
       if (!old || old.states[this.id[k]] !== h.states[this.id[k]]) return this.changed();
     }
   }
@@ -1037,22 +1301,34 @@ class Store {
   // To-do lists push their items; this is quicker than asking again after each change.
   // While Home Assistant restarts they are unavailable and stop pushing, so start again after that.
   listen() {
-    const read = { jobs: readJob, rewards: readReward, log: readLog, animals: readAnimal, ...(this.id.album ? { album: readFound } : {}) };
-    for (const k in read) {
+    for (const k in READ) {
+      if (!this.id[k]) continue; // no album
       const s = this.h.states[this.id[k]];
       if (!s || s.state === "unavailable") { if (this.subs[k]) this.leave(k); continue; }
       if (this.subs[k]) continue;
-      this.subs[k] = this.h.connection.subscribeMessage((m) => {
-        const before = this.got[k] ? this[k] : null;
-        this[k] = (m.items || []).map(read[k]);
-        this.got[k] = true;
-        if (k === "log") this.log.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-        if (k === "animals" || k === "album") this[k].sort((a, b) => a.n - b.n);
-        this.changed(k, before);
-      }, { type: "todo/item/subscribe", entity_id: this.id[k] }).catch((e) => { delete this.subs[k]; console.warn("animal-stars", this.id[k], e); });
+      this.subs[k] = this.h.connection.subscribeMessage((m) => this.heard(k, m), { type: "todo/item/subscribe", entity_id: this.id[k] }).catch((e) => { delete this.subs[k]; console.warn("animal-stars", this.id[k], e); });
     }
   }
+  heard(k, m) {
+    if (this.secret === k) return void (this.later = m);
+    const before = this.got[k] ? this[k] : null;
+    this[k] = (m.items || []).map(READ[k]);
+    this.got[k] = true;
+    if (k === "log") this.log.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    if (k === "animals" || k === "album") this[k].sort((a, b) => a.n - b.n);
+    this.changed(k, before);
+  }
+  // Who is in an egg or a pack is written down as soon as the stars have gone, so that nobody gets lost if the screen goes
+  // off halfway. This screen keeps it a secret until the shell has cracked: the list k waits in between hush and tell.
+  hush(k) { this.secret = k; this.later = null; }
+  tell() { const k = this.secret, m = this.later; this.secret = this.later = null; if (k && m) this.heard(k, m); }
   get missing() { return ["jobs", "rewards", "log", "animals", "stars", "earned"].map((k) => this.id[k]).filter((e) => !this.h || !this.h.states[e]); }
+  // The album, once its list and its to-do list are both here. two: it is a sanctuary as well.
+  get hasAlbum() { return !!(this.al && this.got.album && this.h.states[this.id.album]); }
+  get two() { return this.hasAlbum && this.al.alive && this.cfg.sanctuary !== false; }
+  // Which worlds can be gone into, and which of them have somebody to send to a battle.
+  get worlds() { return [this.sides.animals, ...(this.two ? [this.sides.album] : [])]; }
+  get teams() { return this.cfg.battles === false ? [] : [this.sides.animals, ...(this.hasAlbum && this.al.alive ? [this.sides.album] : [])].filter((s) => s.list.length); }
   get ready() { return !!(this.got.jobs && this.got.rewards && this.got.log && this.got.animals); }
   // The last thing heard stands while Home Assistant restarts.
   val(k) { const s = this.h && this.h.states[this.id[k]]; if (s && s.state !== "unavailable") this.kept[k] = s.state === "unknown" ? "" : s.state; return this.kept[k] || ""; }
@@ -1060,7 +1336,6 @@ class Store {
   get earned() { return int(this.val("earned")); }
   get night() { return this.val("sun") === "below_horizon"; }
   get hat() { return this.val("theme"); }
-  get goal() { return this.rewards.find((r) => r.uid === this.val("goal") && !r.away) || null; }
   get buddy() { return this.animals.find((a) => a.uid === this.val("buddy")) || this.animals[this.animals.length - 1] || null; }
 
   // Today's entry for a job, if there is one.
@@ -1076,35 +1351,18 @@ class Store {
   get waiting() { return this.log.filter((l) => l.state === "wait" || l.state === "ask"); }
   get presents() { return this.log.filter((l) => l.state === "wrapped"); }
   get tickets() { return this.log.filter((l) => l.state === "ticket"); }
+  // Stars that are promised to a reward somebody still has to say yes to are used already, so they aren't in the count.
   get promised() { return this.log.reduce((n, l) => n + (l.state === "ask" ? l.stars : 0), 0); }
-  // Battles for today: a few to start with and more for each job done. They don't add up from day to day.
+  get spare() { return Math.max(0, this.stars - this.promised); }
+  // Battles for today: a few to start with and more for each job done. They don't add up from day to day, and both
+  // worlds share them.
   get battles() {
     const t = isoDay(), c = this.cfg, did = Object.values(this.todays()).filter((l) => l.state === "done").length;
-    const used = this.animals.reduce((n, a) => n + (a.played.day === t ? a.played.n : 0), 0);
+    const used = [...this.animals, ...this.album].reduce((n, a) => n + (a.played.day === t ? a.played.n : 0), 0);
     return { used, left: Math.max(0, c.battles_free + did * c.battles_per_job - used) };
-  }
-  // A medal for each kind that has been beaten. All five make a cup, and then a new set begins.
-  get medals() {
-    const n = Object.fromEntries(Object.keys(KINDS).map((k) => [k, this.animals.reduce((s, a) => s + (a.beat[k] || 0), 0)]));
-    return { n, cups: Math.min(...Object.values(n)), wins: Object.values(n).reduce((x, y) => x + y, 0) };
-  }
-  // Who would like what today: one meal, one wash and one brush of the teeth, shared out among the animals.
-  // It is worked out from the date, so every screen agrees and nothing has to run at midnight. An animal
-  // that hatched today joins in from tomorrow, so that a new one never moves a wish that was already there.
-  get wishes() {
-    const t = isoDay(), old = this.animals.filter((a) => a.hatched < t), all = old.length ? old : this.animals.slice(0, 1);
-    const draw = all.map((a) => ({ a, k: chance(t + "/" + a.id + a.look) })).sort((x, y) => x.k - y.k);
-    return draw.length ? WISHES.map((op, i) => { const { a } = draw[i % draw.length]; return { op, a, done: a.care.day === t && a.care.did.includes(op) }; }) : [];
   }
   // The child's own jobs that are the same thing: how many there are today, and whether one is done.
   own(op) { const l = OWN[op].split(" "), j = this.jobsToday().filter((x) => l.includes(x.icon.replace(/\ufe0f/g, ""))); return { any: j.length, done: j.some((x) => x.log && x.log.state === "done") }; }
-  // Hearts from looking after them turn into things for the sanctuary, one for every so many.
-  get hearts() { return this.animals.reduce((n, a) => n + a.hearts, 0); }
-  get planted() { return this.val("garden").split(",").map((x) => x.split(":")).filter(([k, i]) => THINGS[k] && PLOTS[i]).map(([k, i]) => ({ k, i: +i })); }
-  get garden() {
-    const every = this.cfg.gift_every, had = this.planted.length, over = Math.max(0, this.hearts - had * every), full = had >= Object.keys(THINGS).length;
-    return { every, full, gifts: full || !this.h.states[this.id.garden] ? 0 : Math.floor(over / every), over };
-  }
   week() {
     const out = [];
     for (let i = 6; i >= 0; i--) {
@@ -1114,21 +1372,34 @@ class Store {
     }
     return out;
   }
-  // The next egg is always the one after the last that hatched, so taking a star back
-  // can cool an egg down but never takes an animal away.
+  // ---------- what the stars can be swapped for ----------
+  // An egg, a pack for the album, or one of the rewards. A star is used once, so there is one count for all of them,
+  // and the child saves for one thing at a time. The script takes the stars. The very first egg and the very first pack
+  // cost less than those after them, so that somebody moves in soon.
+  usual(k) { const c = this.cfg; return Math.max(1, int(this.val(k), k === "egg" ? c.egg_every : c.album.every)); }
+  price(k) {
+    const c = this.cfg, usual = this.usual(k);
+    return (k === "egg" ? this.animals : this.album).length ? usual : Math.min(usual, k === "egg" ? c.egg_first : c.album.first);
+  }
+  // Who is in the next egg, and what is in the next pack of the album al.
   egg() {
-    const { egg_first: first, egg_every: every } = this.cfg, n = this.animals.length + 1;
-    const from = n === 1 ? 0 : first + (n - 2) * every, to = first + (n - 1) * every;
     const next = this.order.find((o) => !this.animals.some((a) => a.id === o.a.id && a.look === o.look)) || this.order[this.order.length - 1];
-    return { n, next, left: Math.max(0, to - this.earned), part: Math.max(0, Math.min(1, (this.earned - from) / (to - from))), ready: this.earned >= to };
+    return { n: this.animals.reduce((m, a) => Math.max(m, a.n), 0) + 1, next };
   }
-
-  // The next packet for the album, counted the same way. al is the album's list.
   pack(al) {
-    const { first, every } = this.cfg.album, n = this.album.length + 1, to = first + (n - 1) * every, from = n === 1 ? 0 : to - every, had = new Set(this.album.map((a) => a.no));
-    const next = al.order.find((c) => !had.has(c.no)) || null, waiting = next ? Math.max(0, Math.min(al.cards.length, Math.floor((this.earned - first) / every) + 1) - this.album.length) : 0;
-    return { n, next, waiting, ready: waiting > 0, left: Math.max(0, to - this.earned), part: next ? Math.max(0, Math.min(1, (this.earned - from) / (to - from))) : 1 };
+    const had = new Set(this.album.map((a) => a.no)), cards = al.order.filter((c) => !had.has(c.no)).slice(0, this.cfg.album.size);
+    return { n: this.album.reduce((m, a) => Math.max(m, a.n), 0) + 1, cards, best: Math.max(1, ...cards.map((c) => c.r)) };
   }
+  // One thing, by its key: egg, pack or the id of a reward. can: there are enough stars. left: how many more it needs.
+  thing(key) {
+    const s = this.spare, aim = !!key && this.val("goal") === key, on = (o) => ({ key, aim, can: !o.asked && s >= o.stars, left: Math.max(0, o.stars - s), part: Math.min(1, s / o.stars), ...o });
+    if (key === "egg") { const e = this.egg(), stars = this.price("egg"), part = aim ? s / stars : 0; return on({ kind: "egg", name: "An egg", an: "an egg", stars, egg: e, pic: eggPic(e.next, part >= 1 ? 2 : part > .66 ? 1 : 0) }); }
+    if (key === "pack") { const p = this.hasAlbum && this.pack(this.al); return p && p.cards.length ? on({ kind: "pack", name: upper(an(this.al.name + " pack")), an: an(this.al.name + " pack"), stars: this.price("pack"), pack: p, pic: PACKET(p.best) }) : null; }
+    const r = this.rewards.find((x) => x.uid === key && !x.away);
+    return r ? on({ kind: "reward", name: r.name, an: r.name, stars: r.stars, reward: r, asked: this.log.find((l) => l.state === "ask" && l.ref === key), pic: `<span class="em">${esc(r.icon)}</span>` }) : null;
+  }
+  get things() { return ["egg", "pack", ...this.rewards.filter((r) => !r.away).sort((a, b) => a.stars - b.stars).map((r) => r.uid)].map((k) => this.thing(k)).filter(Boolean); }
+  get goal() { return this.thing(this.val("goal")); }
 
   async ask(op, data = {}) {
     try {
@@ -1143,6 +1414,7 @@ class Store {
   remove(k, uid) { return this.h.callService("todo", "remove_item", { item: uid }, { entity_id: this.id[k] }); }
   move(k, uid, after) { return this.h.callWS({ type: "todo/item/move", entity_id: this.id[k], uid, ...(after ? { previous_uid: after } : {}) }); }
   text(k, value) { return this.h.callService("input_text", "set_value", { value }, { entity_id: this.id[k] }); }
+  number(k, value) { return this.h.callService("input_number", "set_value", { value }, { entity_id: this.id[k] }); }
 }
 
 // Small things each screen remembers for itself.
@@ -1152,9 +1424,9 @@ const memo = {
 };
 
 // ---------- noises and sparkle ----------
-// Every noise is made on the spot, so there is nothing to download.
+// The little tunes and taps are made on the spot. The animals, and eating and washing, are recordings: see further down.
 const sound = {
-  off: memo.get("mute") === "1", until: 0, touched: 0,
+  off: memo.get("mute") === "1", touched: 0,
   // A yes from a phone can arrive at any hour. It is only cheered out loud within ten minutes of
   // somebody touching this screen, so a wall panel never wakes the house.
   get quiet() { return this.off || Date.now() - this.touched > 6e5; },
@@ -1176,11 +1448,9 @@ const sound = {
   },
   // A wall panel's speaker may take one page at a time, so this lets go of it: after a quiet minute,
   // when the page is left and when the sound is turned off.
-  rest() { clearTimeout(this.tired); talk.stop(); this.until = 0; if (this.c) this.c.close().catch(() => {}); this.c = null; },
+  rest() { clearTimeout(this.tired); if (this.c) this.c.close().catch(() => {}); this.c = null; },
   // When a noise asked for now can start. A speaker that has only just woken up swallows the first moment.
   soon(c) { return Math.max(c.currentTime + .02, .3); },
-  // Anything said waits until this many seconds have gone by, so the words aren't lost under a noise.
-  busy(s) { this.until = Math.max(this.until, performance.now() + s * 1000); },
   note(f, at = 0, len = .18, o = {}) {
     const c = this.ctx(); if (!c) return;
     const t = this.soon(c) + at, g = c.createGain(), w = c.createOscillator();
@@ -1200,42 +1470,38 @@ const sound = {
   tap() { this.note(660, 0, .1, { vol: .28 }); },
   stamp() { this.note(420, 0, .13, { to: 150, vol: .42 }); this.note(150, 0, .16, { to: 60, type: "sine", vol: .15 }); this.hiss(0, .07, 1100, .5); },
   star(i = 0) { const n = [784, 880, 1047, 1175, 1319, 1568]; this.note(n[Math.min(i, 5)], 0, .24, { vol: .22 }); this.note(n[Math.min(i, 5)] * 2, .02, .18, { type: "sine", vol: .1 }); },
-  tada() { [523, 659, 784, 1047].forEach((f, i) => this.note(f, i * .09, i === 3 ? .5 : .16, { vol: .28 })); this.note(1319, .36, .5, { vol: .15 }); this.busy(.75); },
-  rare() { [523, 622, 784, 932, 1047, 1245, 1568].forEach((f, i) => this.note(f, i * .08, .3, { vol: .22 })); this.note(2093, .6, .9, { type: "sine", vol: .15 }); this.busy(1.1); },
+  tada() { [523, 659, 784, 1047].forEach((f, i) => this.note(f, i * .09, i === 3 ? .5 : .16, { vol: .28 })); this.note(1319, .36, .5, { vol: .15 }); },
+  rare() { [523, 622, 784, 932, 1047, 1245, 1568].forEach((f, i) => this.note(f, i * .08, .3, { vol: .22 })); this.note(2093, .6, .9, { type: "sine", vol: .15 }); },
   crack() { this.hiss(0, .07, 2400, .75); this.hiss(.07, .06, 1600, .6); this.note(420, 0, .06, { type: "square", vol: .1 }); },
   rip() { for (let i = 0; i < 7; i++) this.hiss(i * .035, .06, 1900 + i * 240, .42); },
   no() { this.note(494, 0, .16, { to: 415, vol: .4 }); this.note(415, .14, .26, { to: 311, vol: .4 }); },
   rumble() { this.note(82, 0, .9, { to: 44, type: "sawtooth", vol: .3 }); this.hiss(0, .9, 420, .8); this.hiss(.05, .5, 900, .35); },
   // for battles
   whoosh() { this.hiss(0, .2, 800, .5); this.hiss(.07, .22, 1800, .4); this.note(300, 0, .24, { to: 900, type: "sine", vol: .12 }); },
-  thump() { this.note(620, 0, .24, { to: 150, vol: .55 }); this.note(170, 0, .2, { to: 58, type: "sine", vol: .15 }); this.hiss(0, .1, 1100, .7); this.busy(.12); },
-  boing() { this.note(300, 0, .17, { to: 680, vol: .5 }); this.note(680, .14, .36, { to: 260, vol: .5 }); this.busy(.25); },
+  thump() { this.note(620, 0, .24, { to: 150, vol: .55 }); this.note(170, 0, .2, { to: 58, type: "sine", vol: .15 }); this.hiss(0, .1, 1100, .7); },
+  boing() { this.note(300, 0, .17, { to: 680, vol: .5 }); this.note(680, .14, .36, { to: 260, vol: .5 }); },
   trick() { [988, 1319, 1175, 1568, 1976].forEach((f, i) => this.note(f, i * .055, .13, { type: "sine", vol: .2 })); },
   nap() { [523, 440, 392, 330].forEach((f, i) => this.note(f, i * .2, .42, { type: "sine", vol: .26 })); },
-  // for looking after the animals
-  munch() { [0, .1, .21].forEach((t, i) => { this.hiss(t, .075, 1500 + i * 300, .8); this.note(260 - i * 20, t, .07, { to: 140, vol: .3 }); }); this.busy(.3); },
-  scrub(i = 0) { this.hiss(0, .13, i % 2 ? 2300 : 3000, .27); },
-  spray() { this.hiss(0, .42, 2600, .24); this.hiss(.1, .4, 3800, .16); },
+  // for looking after the animals, and for the things that grow
   giggle(i = 0) { [0, .09, .18].forEach((t, n) => this.note(1150 + (i % 3) * 130 - n * 70, t, .075, { to: 1500 - n * 60, type: "sine", vol: .26 })); },
-  bubble() { this.note(520, 0, .08, { to: 1250, type: "sine", vol: .3 }); },
-  swish() { this.hiss(0, .3, 1100, .6); this.hiss(.24, .3, 1500, .6); this.hiss(.5, .34, 1200, .6); [0, .16, .33, .52].forEach((t, i) => this.note(360 + i * 60, t, .1, { to: 620, type: "sine", vol: .2 })); this.busy(.8); },
-  heart() { this.note(784, 0, .16, { vol: .26 }); this.note(1175, .12, .34, { vol: .26 }); this.note(2349, .14, .3, { type: "sine", vol: .1 }); this.busy(.4); },
-  plop() { this.note(240, 0, .16, { to: 700, type: "sine", vol: .4 }); this.hiss(.02, .09, 900, .5); [784, 988, 1175].forEach((f, i) => this.note(f, .16 + i * .07, .2, { vol: .22 })); this.busy(.45); },
-  // and for the things that grow in the sanctuary
-  rustle() { [0, .11, .25, .34].forEach((t, i) => this.hiss(t, .13, 3400 + (i % 2) * 1200, .4)); },
-  chime() { [1319, 1760, 2093].forEach((f, i) => this.note(f, i * .11, .5, { type: "sine", vol: .22 })); },
-  splash() { this.hiss(0, .32, 1300, .6); this.note(420, 0, .16, { to: 170, vol: .3 }); [.18, .28, .4].forEach((t, i) => this.note(420 + i * 130, t, .09, { to: 900 + i * 160, type: "sine", vol: .24 })); },
-  peep() { [0, .13, .32].forEach((t, i) => this.note(2300, t, i === 2 ? .14 : .08, { to: 3000, type: "sine", vol: .2 })); },
+  heart() { this.note(784, 0, .16, { vol: .26 }); this.note(1175, .12, .34, { vol: .26 }); this.note(2349, .14, .3, { type: "sine", vol: .1 }); },
+  plop() { this.note(240, 0, .16, { to: 700, type: "sine", vol: .4 }); this.hiss(.02, .09, 900, .5); [784, 988, 1175].forEach((f, i) => this.note(f, .16 + i * .07, .2, { vol: .22 })); },
   knock() { [0, .17, .42].forEach((t) => { this.note(460, t, .07, { to: 210, vol: .5 }); this.hiss(t, .03, 1400, .6); }); },
-  squelch() { this.note(180, 0, .2, { to: 420, vol: .4 }); this.hiss(0, .22, 620, .9); this.note(420, .22, .12, { to: 200, vol: .35 }); },
-  buzz() { [[330, 0], [337, 0], [372, .3], [381, .3]].forEach(([f, t]) => this.note(f, t, .36, { type: "sawtooth", vol: .2 })); },
   creak() { this.note(330, 0, .32, { to: 470, type: "sawtooth", vol: .24 }); this.note(470, .42, .34, { to: 310, type: "sawtooth", vol: .24 }); },
+  // A card without a sound of its own has a little tune: five notes that always fit together, worked out from its number.
+  tune(no, k = 1) {
+    const scale = [523, 587, 659, 784, 880, 1047, 1175, 1319], type = ["triangle", "sine", "square"][no % 3], at = [0, .13, .26, .39 + (no % 2) * .07];
+    at.forEach((t, i) => { const f = scale[Math.floor(chance(`tune/${no}/${i}`) * scale.length)] * k; this.note(f, t, i === 3 ? .34 : .15, { type, vol: type === "square" ? .1 : .24 }); if (i === 3) this.note(f * 2, t + .02, .26, { type: "sine", vol: .08 }); });
+  },
   whirl() { [0, .22, .44, .66].forEach((t, i) => this.hiss(t, .24, 700 + i * 160, .6)); this.note(300, 0, .8, { to: 620, type: "sine", vol: .12 }); },
 };
 const calm = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function move(el, frames, o) { if (!el || calm()) return null; return el.animate(frames, typeof o === "number" ? { duration: o, easing: "ease-out" } : o); }
-const hop = (el, h = 20) => move(el, [{ transform: "none" }, { transform: "scale(1.08,.9)", offset: .15 }, { transform: `translateY(-${h}px) scale(.96,1.05)`, offset: .48 }, { transform: "scale(1.06,.93)", offset: .82 }, { transform: "none" }], 460);
+// Somebody else's picture hops as well, but is never squashed or stretched.
+const pictured = (el) => !!el && (el.classList.contains("figure") || !!el.querySelector(".figure"));
+const hop = (el, h = 20) => move(el, pictured(el) ? [{ transform: "none" }, { transform: `translateY(-${h}px) rotate(-3deg)`, offset: .45 }, { transform: "none", offset: .85 }, { transform: `translateY(-${h * .14}px)`, offset: .93 }, { transform: "none" }]
+  : [{ transform: "none" }, { transform: "scale(1.08,.9)", offset: .15 }, { transform: `translateY(-${h}px) scale(.96,1.05)`, offset: .48 }, { transform: "scale(1.06,.93)", offset: .82 }, { transform: "none" }], 460);
 const wobble = (el, d = 7) => move(el, [0, -d, d, -d * .7, d * .7, 0].map((r) => ({ transform: `rotate(${r}deg)` })), 480);
 const pop = (el) => move(el, [{ transform: "scale(.6)", opacity: 0 }, { transform: "scale(1.08)", opacity: 1, offset: .6 }, { transform: "none", opacity: 1 }], 360);
 const shake = (el) => move(el, [0, -9, 9, -6, 6, 0].map((x) => ({ transform: `translateX(${x}px)` })), 340);
@@ -1252,170 +1518,104 @@ function burst(layer, x, y, n = 26, reach = 1, colours = PARTY) {
       { duration: 1200 + Math.random() * 500, easing: "cubic-bezier(.1,.7,.3,1)" }).onfinish = () => d.remove();
   }
 }
-// Stars, or hearts, fly from one thing to another. Resolves when the first lands; each landing calls land(i).
+// One star or heart flies from one thing to another.
+async function flyOne(layer, from, to, what, ms = 780) {
+  if (calm() || !from || !to) return; const L = layer.getBoundingClientRect(), A = from.getBoundingClientRect(), B = to.getBoundingClientRect(), s = document.createElement("i");
+  const x0 = A.left + A.width / 2 - L.left, y0 = A.top + A.height / 2 - L.top, x1 = B.left + B.width / 2 - L.left - x0, y1 = B.top + B.height / 2 - L.top - y0, mx = x1 * .35 + (Math.random() * 160 - 80), my = Math.min(0, y1) * .35 - 70 - Math.random() * 60;
+  s.className = "fly"; s.innerHTML = what; s.style.cssText = `left:${x0}px;top:${y0}px`; layer.append(s);
+  const go = s.animate([{ transform: "translate(-50%,-50%) scale(.3)" }, { transform: `translate(calc(-50% + ${mx}px),calc(-50% + ${my}px)) scale(1.25) rotate(120deg)`, offset: .42, easing: "ease-in" }, { transform: `translate(calc(-50% + ${x1}px),calc(-50% + ${y1}px)) scale(.7) rotate(360deg)` }], { duration: ms, easing: "ease-out" });
+  await Promise.race([go.finished.catch(() => {}), wait(ms + 400)]); s.remove(); // the view it flies over may close first
+}
+// Up to six of them, one after another. Resolves when the first lands; each landing calls land(i).
 function flyStars(layer, from, to, n, land, what = STAR) {
-  const k = Math.min(Math.max(1, n), 6);
+  const k = Math.min(Math.max(1, n), 6), still = (e) => { const r = e.getBoundingClientRect(); return { getBoundingClientRect: () => r }; }; // where it is now: it may be drawn afresh meanwhile
   if (calm() || !from || !to) { if (land) land(0, k); return Promise.resolve(); }
-  const L = layer.getBoundingClientRect(), A = from.getBoundingClientRect(), B = to.getBoundingClientRect();
-  const x0 = A.left + A.width / 2 - L.left, y0 = A.top + A.height / 2 - L.top, x1 = B.left + B.width / 2 - L.left, y1 = B.top + B.height / 2 - L.top;
-  return new Promise((done) => {
-    for (let i = 0; i < k; i++) {
-      const s = document.createElement("i"); s.className = "fly"; s.innerHTML = what; s.style.cssText = `left:${x0}px;top:${y0}px`;
-      layer.append(s);
-      const mx = (x1 - x0) * .35 + (Math.random() * 160 - 80), my = Math.min(0, y1 - y0) * .35 - 70 - Math.random() * 60;
-      s.animate([{ transform: "translate(-50%,-50%) scale(.3)" }, { transform: `translate(calc(-50% + ${mx}px),calc(-50% + ${my}px)) scale(1.25) rotate(120deg)`, offset: .42, easing: "ease-in" }, { transform: `translate(calc(-50% + ${x1 - x0}px),calc(-50% + ${y1 - y0}px)) scale(.7) rotate(360deg)` }],
-        { duration: 780, delay: i * 95, easing: "ease-out", fill: "backwards" }).onfinish = () => { s.remove(); sound.star(i); if (land) land(i, k); if (!i) done(); };
-    }
-  });
+  const a = still(from), b = still(to);
+  return Promise.race(Array.from({ length: k }, async (_, i) => { await wait(i * 95); await flyOne(layer, a, b, what); sound.star(i); if (land) land(i, k); }));
 }
 
-// ---------- what the animals sound like ----------
-// Every animal has a call of its own, made on the spot like the other noises. The New Zealand birds
-// follow their real calls. Nobody knows what the dinosaurs sounded like, so those are made up.
-// s is a list of sounds, each [when it starts, how long, the pitches it slides through, and how]:
-//   w  saw (rough), sq (hollow), tri (soft), sin (pure) or air (breath, where the pitch is its colour)
-//   f  what the mouth lets through, [pitch, sharpness, pitch, sharpness ...]
-//   g  growl, [times a second, how deep]     b  wobble in the pitch, [times a second, how wide]
-//   d  roughness     q  how narrow a breath is     v  how loud     a, r  how slowly it starts and stops
-// v beside s makes all the animals equally loud on a small speaker.
-const CALLS = {
-  rex: { v: .89, s: [[0, 1.25, [90, 158, 184, 126, 66], { w: "saw", f: [520, 1.2, 1100, 2, 2300, 3], g: [27, .5], d: 4, a: .09 }], [.03, 1.15, [700, 1300, 500], { w: "air", q: .8, g: [27, .5], v: .45, a: .12 }]] },
-  tri: { v: 1.3, s: [[0, .13, [900, 500], { w: "air", q: .8, a: .01 }], [.17, .12, [800, 450], { w: "air", q: .8, a: .01 }], [.36, .85, [110, 165, 175, 130], { w: "saw", f: [420, 1.5, 1000, 2, 2300, 3], g: [13, .25], d: 2, a: .08 }]] },
-  steg: { v: 1.5, s: [[0, .2, [120, 150, 110], { w: "saw", f: [500, 1.4, 1200, 2], d: 2 }], [.27, .2, [125, 155, 112], { w: "saw", f: [500, 1.4, 1200, 2], d: 2 }], [.54, .5, [120, 175, 90], { w: "saw", f: [520, 1.4, 1250, 2], g: [22, .35], d: 2 }]] },
-  ptera: { v: .3, s: [[0, .74, [1000, 2100, 1800, 950], { w: "saw", f: [1800, 1, 3200, 2], g: [52, .5], b: [9, .03] }], [.08, .55, [2600, 3200, 1800], { w: "air", q: 1.2, v: .35 }]] },
-  brach: { v: .72, s: [[0, .55, [165, 210, 220], { w: "saw", f: [480, 1.6, 1050, 2.4], b: [5, .02], a: .15, r: .1 }], [.5, 1, [220, 330, 262, 196], { w: "saw", f: [560, 1.6, 1150, 2.4], b: [5, .03], a: .06, r: .4 }]] },
-  raptor: { v: .3, s: [[0, .09, [620, 760, 560], { w: "saw", f: [1300, 1.2, 2600, 2], g: [60, .4], a: .008 }], [.15, .09, [640, 780, 580], { w: "saw", f: [1300, 1.2, 2600, 2], g: [60, .4], a: .008 }], [.32, .36, [800, 1500, 1900, 1300], { w: "saw", f: [1700, 1, 3000, 2], g: [45, .45] }]] },
-  anky: { v: 1, s: [[0, .55, [100, 145, 125, 84], { w: "saw", f: [480, 1.3, 1050, 1.8, 2100, 3], g: [24, .5], d: 3, a: .05 }], [.7, .2, [420, 150], { w: "tri", v: .8, a: .004 }], [.7, .05, [1100, 500], { w: "air", q: .7, v: .8, a: .002 }], [.95, .2, [390, 140], { w: "tri", v: .65, a: .004 }], [.95, .05, [1000, 500], { w: "air", q: .7, v: .6, a: .002 }]] },
-  plesio: { v: .23, s: [[0, .5, [420, 760, 690], { w: "tri", b: [6, .02], a: .08, r: .08 }], [.45, .7, [690, 1250, 900, 520], { w: "tri", b: [6, .03], a: .04, r: .3 }], [1.12, .07, [350, 900], { w: "sin" }], [1.22, .06, [450, 1100], { w: "sin" }], [1.33, .06, [400, 1000], { w: "sin" }]] },
-  para: { v: .63, s: [[0, .15, [233, 240], { w: "saw", f: [600, 1, 1400, 1.6] }], [.2, .15, [233, 240], { w: "saw", f: [600, 1, 1400, 1.6] }], [.42, .85, [233, 311, 311, 349, 311], { w: "saw", f: [700, 1, 1500, 1.6], b: [5.5, .012], r: .3 }]] },
-  spino: { v: .98, s: [[0, .5, [2600, 1800], { w: "air", q: .7, v: .45, a: .12 }], [.1, 1, [92, 120, 100, 70], { w: "saw", f: [520, 1.2, 1100, 1.8, 2200, 3], g: [17, .7], d: 3, a: .1 }], [1.14, .035, [2400, 1200], { w: "air", q: .6, v: .9, a: .001 }]] },
-  pachy: { v: .43, s: [[0, .5, [520, 560, 470], { w: "saw", f: [900, 1.5, 1900, 2.2], b: [9, .06], g: [9, .3] }], [.62, .13, [520, 300], { w: "tri", v: 1.6, a: .002, r: .1 }], [.62, .03, [1500, 900], { w: "air", a: .001 }]] },
-  theri: { v: .54, s: [[0, .2, [300, 360, 310], { w: "saw", f: [800, 1.6, 1500, 2] }], [.26, .2, [320, 385, 330], { w: "saw", f: [800, 1.6, 1500, 2] }], [.52, .42, [330, 420, 300], { w: "saw", f: [850, 1.6, 1600, 2], b: [7, .03] }]] },
-  kiwi: { v: .21, s: [[0, .42, [1250, 1900, 2350, 2250], { w: "tri", a: .06, r: .1 }], [.52, .42, [1350, 2050, 2550, 2450], { w: "tri", a: .06, r: .1 }], [1.04, .48, [1450, 2200, 2750, 2600], { w: "tri", a: .06, r: .12 }]] },
-  kea: { v: .31, s: [[0, .22, [1900, 2700, 2800], { w: "saw", f: [2500, 1.2], r: .03 }], [.2, .55, [2800, 2400, 1500, 1150], { w: "saw", f: [2200, .9], g: [38, .4] }]] },
-  tuatara: { v: 1.2, s: [[0, .28, [140, 175, 130], { w: "saw", f: [700, 1.6, 1550, 2.2], g: [34, .6], d: 2.5 }], [.4, .36, [145, 188, 124], { w: "saw", f: [700, 1.6, 1550, 2.2], g: [34, .6], d: 2.5 }]] },
-  pukeko: { v: .29, s: [[0, .32, [850, 1500, 1650, 1200], { w: "saw", f: [1500, 1.2, 3000, 2], g: [70, .25], a: .01 }], [.44, .1, [520, 430], { w: "saw", f: [900, 1.5, 1900, 2] }], [.6, .1, [540, 440], { w: "saw", f: [900, 1.5, 1900, 2] }]] },
-  hoiho: { v: .38, s: [[0, 1, [1100, 1500, 1350, 1600, 1250], { w: "saw", f: [1700, 1.2, 3200, 2], g: [15, .75], b: [15, .05], a: .04 }]] },
-  ruru: { v: .27, s: [[0, .2, [880, 930, 900], { w: "tri", a: .03, r: .08 }], [.3, .26, [820, 800, 690], { w: "tri", r: .15 }], [.95, .2, [880, 930, 900], { w: "tri", a: .03, r: .08 }], [1.25, .26, [820, 800, 690], { w: "tri", r: .15 }]] },
-  tui: { v: .18, s: [[0, .35, [1568], { w: "sin", a: .004, r: .3 }], [.2, .35, [2093], { w: "sin", a: .004, r: .3 }], [.4, .3, [1760], { w: "sin", a: .004, r: .26 }], [.72, .02, [3000], { w: "air", a: .001 }], [.79, .02, [2600], { w: "air", a: .001 }], [.88, .12, [420, 360], { w: "saw", f: [1500, 1, 2800, 2], g: [55, .8] }], [1.06, .3, [2350, 2637], { w: "sin", a: .004, r: .26 }]] },
-  kakapo: { v: 1.1, s: [[0, .32, [196, 165], { w: "tri", f: [400, .7, 800, 1.2], d: 3, a: .03 }], [.44, .32, [196, 165], { w: "tri", f: [400, .7, 800, 1.2], d: 3, a: .03 }], [.94, .45, [2900, 3300, 2700], { w: "saw", f: [3000, 2], g: [30, .3], v: .35 }]] },
-  weta: { v: 1.1, s: [[0, .13, [3800, 4300], { w: "air", q: 2, g: [75, .9] }], [.19, .13, [3800, 4300], { w: "air", q: 2, g: [75, .9] }], [.38, .24, [3800, 4500], { w: "air", q: 2, g: [75, .9] }]] },
-  tuna: { v: .44, s: [[0, .09, [280, 760], { w: "sin" }], [.13, .07, [380, 980], { w: "sin" }], [.24, .1, [240, 640], { w: "sin" }], [.38, .06, [500, 1250], { w: "sin" }], [.5, .12, [260, 900], { w: "sin" }], [.1, .5, [500, 1400, 600], { w: "air", q: .8, v: .35, a: .15 }]] },
-  moa: { v: 1.1, s: [[0, .35, [98, 118, 110], { w: "saw", f: [420, 1.6, 900, 2.2, 1800, 3], d: 2, a: .06 }], [.42, .95, [110, 147, 139, 98], { w: "saw", f: [450, 1.6, 950, 2.2, 1900, 3], g: [11, .2], b: [5, .015], d: 2, a: .08, r: .4 }]] },
-  pouakai: { v: .34, s: [[0, .14, [1500, 2500], { w: "saw", f: [2200, 1], r: .02 }], [.13, .85, [2600, 2400, 1900, 1350], { w: "saw", f: [2300, .9], g: [33, .35], r: .4 }]] },
-};
-const WAVES = { saw: "sawtooth", sq: "square", tri: "triangle", sin: "sine" };
-Object.assign(sound, {
-  // An animal's call. k under 1 makes it deeper. No two are quite the same, and a new one cuts in on the last.
-  voice(a, k = 1) {
-    const c = this.ctx(), call = CALLS[a.id]; if (!c || !call) return;
-    const low = c.createBiquadFilter(), out = c.createGain(), t = this.soon(c), key = k * (.97 + Math.random() * .06);
-    if (this.calling && this.calling.context === c) this.calling.gain.setTargetAtTime(0, c.currentTime, .03);
-    // Small speakers can't play the deepest part of a sound, so it is left out, and the rest can be louder.
-    low.type = "highpass"; low.frequency.value = 140; out.gain.value = call.v; this.calling = out;
-    low.connect(out).connect(this.bend(c, 1.7, .6)).connect(this.out);
-    for (const [at, len, pitch, o] of call.s) this.part(c, low, t + at, len, o.w === "air" ? pitch : pitch.map((p) => p * key), o);
-    this.busy(t - c.currentTime + Math.max(...call.s.map(([at, len]) => at + len)));
-  },
-  // Rounds off the peaks of a wave: a little keeps a loud call from crackling, a lot makes it rough.
-  bend(c, much, top = 1) { const s = c.createWaveShaper(); s.curve = Float32Array.from({ length: 257 }, (_, i) => top * Math.tanh((i / 128 - 1) * much)); return s; },
-  part(c, out, t, len, pitch, o) {
-    const slide = (p) => { p.setValueAtTime(pitch[0], t); for (let i = 1; i < pitch.length; i++) p.exponentialRampToValueAtTime(pitch[i], t + len * i / (pitch.length - 1)); };
-    const sway = (hz, by, p) => { const w = c.createOscillator(), g = c.createGain(); w.frequency.value = hz; g.gain.value = by; w.connect(g).connect(p); w.start(t); w.stop(t + len); };
-    let from, last;
-    if (o.w === "air") {
-      const n = Math.ceil(c.sampleRate * len), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), f = c.createBiquadFilter();
-      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-      from = c.createBufferSource(); from.buffer = b; f.type = "bandpass"; f.Q.value = o.q || 1; slide(f.frequency); last = from.connect(f);
-    } else {
-      from = c.createOscillator(); from.type = WAVES[o.w]; slide(from.frequency); last = from;
-      if (o.b) sway(o.b[0], pitch[0] * o.b[1], from.frequency);
-    }
-    if (o.f) {
-      const sum = c.createGain();
-      for (let i = 0; i < o.f.length; i += 2) { const f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = o.f[i]; f.Q.value = o.f[i + 1]; last.connect(f).connect(sum); }
-      last = sum;
-    }
-    if (o.d) last = last.connect(this.bend(c, o.d));
-    if (o.g) { const g = c.createGain(); g.gain.value = 1 - o.g[1] / 2; sway(o.g[0], o.g[1] / 2, g.gain); last = last.connect(g); }
-    const g = c.createGain(), v = o.v || 1, a = Math.min(o.a || .02, len * .4), r = Math.min(o.r || len * .35, len - a);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.setValueAtTime(v, t + len - r); g.gain.linearRampToValueAtTime(0, t + len);
-    last.connect(g).connect(out); from.start(t); from.stop(t + len + .02);
-  },
-});
+// ---------- real sounds ----------
+// The animals' calls, and the noises of eating, washing and brushing, are recordings: short files in a folder on the
+// house's own server (sounds: /local/animal-stars-sounds/), each asked for the first time it is needed and then kept. Who
+// recorded them is in the folder, in CREDITS.md. The New Zealand birds are the real ones. Nobody knows what the dinosaurs
+// sounded like, so theirs are put together from animals of today. Without the folder, or when a file won't come, a small
+// noise made on the spot stands in.
+//
+// How many versions there are of each, so that nobody makes exactly the same noise every time. rex-1.mp3 is the first of rex.
+const TAKES = Object.fromEntries([
+  [1, "shower brush gargle"],
+  [2, "bat bear bee bowl cat chick clack cow cricket croc crow dog duck eagle elephant flutter fox frog goose guinea hawk heron horse howl kitten laugh monkey mouse pig pigeon puppy purr seal sheep snake snore turkey whale"],
+  [2, "bubbles chimes fire ghost gulp gurgle ice leaves metal sand shake splash stones whoosh wings zap"],
+  [3, "rex tri steg ptera brach raptor anky plesio para spino pachy theri kiwi kea tuatara pukeko hoiho ruru tui kakapo weta tuna moa pouakai foam pop"],
+  [4, "munch"],
+].flatMap(([n, l]) => l.split(" ").map((k) => [k, n])));
 
-// ---------- reading aloud ----------
-// With a voice (voice: tts.piper, or another of Home Assistant's speech engines) the house does the talking.
-// Every screen then sounds the same, a wall panel with no voice of its own can speak, and an engine that
-// runs at home keeps every word at home. Without one, the screen's own voice is used if it has one. With one,
-// it never is: when the house can't talk for a moment, no words are better than a second, stranger voice.
-
-// Names these voices get wrong, spelt the way they sound.
-const SOUNDS_LIKE = { "pūkeko": "pookeckaw", "tūī": "tooey", "kākāpō": "kahkahpaw", "pouākai": "poe-ahkai", ruru: "roo-roo", hoiho: "hoyhaw", kea: "keyah", tuatara: "too-a-tara",
-  "kōwhai": "korfye", "pōhutukawa": "pawhootookahwah", ponga: "pongha", therizinosaurus: "therrizinosaurus",
-  sanctuary: "sankchewery", live: "liv", rexy: "Rexxy", inky: "Inkky", rosie: "Rozy" };
-const aloud = (text) => text.replace(/\p{Extended_Pictographic}|\ufe0f/gu, "").replace(/\p{L}+/gu, (w) => SOUNDS_LIKE[w.toLowerCase()] || w).trim();
-
-const talk = {
-  engine: "", hass: null, turn: 0, on: [], kept: new Map(),
-  get ends() { return Math.max(0, ...this.on.map((x) => x.to)); },
-  get busy() { return this.ends > performance.now() || !!(window.speechSynthesis && window.speechSynthesis.speaking); },
-  // With polite, a line that has begun may finish, unless there is a lot of it left.
-  stop(polite) {
-    const own = window.speechSynthesis, now = performance.now();
-    this.turn++; clearTimeout(this.later);
-    this.on = this.on.filter((x) => { if (polite && x.at < now && x.to < now + 2600) return x.to > now; x.s.stop(); return false; });
-    if (own && (!polite || own.pending)) own.cancel();
-  },
-  // The sound of a line. The last few are kept, and Home Assistant keeps those that are likely to come up again.
-  line(text, c) {
-    let p = this.kept.get(text);
-    if (!p) {
-      p = this.hass.callApi("POST", "tts_get_url", { engine_id: this.engine, message: text, cache: !/\d/.test(text) })
-        .then((r) => fetch(this.hass.hassUrl(r.path))).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => c.decodeAudioData(b));
-      p.catch(() => this.kept.delete(text));
-      this.kept.set(text, p); if (this.kept.size > 16) this.kept.delete(this.kept.keys().next().value);
-    }
+const clips = {
+  folder: "", tail: "", kept: new Map(), last: {},
+  from(address) { const [f, q] = (address || "").split("?"); this.folder = f && !f.endsWith("/") ? f + "/" : f; this.tail = q ? "?" + q : ""; },
+  // One of the versions, but never the same one twice running.
+  one(name) { const n = TAKES[name], i = 1 + Math.floor(Math.random() * n), k = n > 1 && i === this.last[name] ? i % n + 1 : i; this.last[name] = k; return `${name}-${k}`; },
+  // The sound itself. Those used longest ago are let go of again, because a wall panel has little memory.
+  get(id, c) {
+    let p = this.kept.get(id); this.kept.delete(id);
+    if (!p) { p = fetch(this.folder + id + ".mp3" + this.tail).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => c.decodeAudioData(b)); p.catch(() => this.kept.delete(id)); }
+    this.kept.set(id, p); if (this.kept.size > 70) this.kept.delete(this.kept.keys().next().value);
     return p;
   },
-  // Has a line made before it is needed, so that it can be said on the dot.
-  ahead(text) { const c = this.engine && this.hass && sound.ctx(); if (c) this.line(aloud(text), c).catch(() => {}); },
-  // The nicest voice this screen has of its own: some browsers also offer voices that send the words away to be
-  // read, and those are never used. One that sounds like a person comes first, then one from near home.
-  // The robots and joke voices that come with phones and laptops are only used if there is nothing else.
-  best(all) {
-    const points = (x) => (/natural|neural|premium|enhanced|siri/i.test(x.name + x.voiceURI) ? 50 : 0) + (/karen|matilda|catherine|serena|kate|martha|stephanie|molly|natasha|libby|sonia|samantha|ava|allison|moira|tessa|uk english female/i.test(x.name) ? 25 : 0)
-      + (/desktop|compact|espeak|eloquence/i.test(x.name + x.voiceURI) ? -60 : 0) + (/eddy|flo\b|grand(ma|pa)|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|fred|good news|jester|junior|kathy|organ|superstar|ralph|trinoids|whisper|wobble|zarvox/i.test(x.name) ? -200 : 0)
-      + ({ NZ: 20, AU: 16, GB: 14, IE: 8, ZA: 8 }[x.lang.slice(-2).toUpperCase()] || 4);
-    return all.filter((x) => x.localService !== false && /^en\b/i.test(x.lang.replace("_", "-"))).sort((a, b) => points(b) - points(a))[0];
-  },
-  async own(text, v) {
-    const s = window.speechSynthesis, turn = this.turn; if (!s) return;
-    let all = s.getVoices(); // some browsers have the list ready only a moment after it is first asked for
-    if (!all.length) { await Promise.race([new Promise((r) => s.addEventListener("voiceschanged", r, { once: true })), wait(700)]); all = s.getVoices(); if (turn !== this.turn) return; }
-    const voice = this.best(all); if (!voice) return;
-    const u = new SpeechSynthesisUtterance(text), ms = sound.until - performance.now();
-    // Slow enough for small ears. A pitch far from the voice's own is what makes it sound like a robot, so it is hardly touched.
-    u.voice = voice; u.lang = voice.lang; u.rate = .78; u.pitch = 1.04 * v ** .08;
-    if (ms < 50) s.speak(u); else this.later = setTimeout(() => s.speak(u), Math.min(ms, 1000)); // an iPhone allows it for a second after a tap
-  },
 };
-// Says a line, once any noise is over. A new line takes over from the last. who is the animal that is
-// speaking: small ones sound a touch higher and big ones a touch lower, but never faster than a small child
-// can follow. Resolves once the line is on its way.
-async function say(text, who, polite) {
-  talk.stop(polite); if (sound.quiet) return;
-  const turn = talk.turn, line = aloud(text), v = who ? who.v : 1;
-  try {
-    if (!talk.engine || !talk.hass) return talk.own(line, v);
-    const c = sound.ctx(); if (!c) return;
-    const b = await talk.line(line, c); if (turn !== talk.turn || sound.c !== c) return;
-    const s = c.createBufferSource(), g = c.createGain();
-    s.buffer = b; s.playbackRate.value = v ** .08; g.gain.value = .6; s.connect(g).connect(sound.out);
-    const now = performance.now(), go = Math.max(sound.soon(c), c.currentTime + (Math.max(sound.until, talk.ends) - now) / 1000 + .1);
-    const at = now + (go - c.currentTime) * 1000; s.start(go); talk.on.push({ s, at, to: at + b.duration / s.playbackRate.value * 1000 });
-  } catch (e) { /* the house can't talk just now */ }
-}
+
+Object.assign(sound, {
+  calls: {}, loops: {},
+  // rate: faster is higher as well, for somebody smaller. at: in how many seconds. call: whose it is, so that a new one takes over from the last.
+  async play(name, { rate = 1, gain = 1, at = 0, call } = {}) {
+    const c = this.ctx(), due = performance.now() + at * 1000; if (!c) return;
+    const b = clips.folder && TAKES[name] ? await clips.get(clips.one(name), c).catch(() => null) : null; if (this.c !== c) return;
+    if (!b) return this.stand(name, rate, at);
+    const late = performance.now() - due, s = c.createBufferSource(), g = c.createGain(); if (late > 1500) return; // it took so long that it no longer fits
+    s.buffer = b; s.playbackRate.value = rate * (.97 + Math.random() * .06); g.gain.value = gain; s.connect(g).connect(this.out); s.start(this.soon(c) + Math.max(0, -late) / 1000);
+    if (call) (this.calls[call] = this.calls[call] || []).push({ s, g, c });
+  },
+  // Quietens a call that is still going.
+  hush(call) { for (const { s, g, c } of this.calls[call] || []) try { g.gain.setTargetAtTime(0, c.currentTime, .03); s.stop(c.currentTime + .2); } catch (e) { /* over already */ } this.calls[call] = []; },
+  // A noise that goes on for as long as a finger rubs. It is asked for again and again, and fades soon after the last time.
+  keep(name, gain = 1) {
+    let l = this.loops[name]; if (l) clearTimeout(l.t);
+    else {
+      const c = this.ctx(); if (!c) return; if (!clips.folder) { if (performance.now() > (this.again || 0)) { this.again = performance.now() + 300; this.stand(name, 1, 0); } return; }
+      l = this.loops[name] = {};
+      clips.get(clips.one(name), c).then((b) => {
+        if (this.loops[name] !== l || this.c !== c) return;
+        const s = c.createBufferSource(), g = c.createGain(), t = c.currentTime; s.buffer = b; s.loop = true; s.loopStart = .12; s.loopEnd = b.duration - .12; // inside the silence that an MP3 has at both ends
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + .07); s.connect(g).connect(this.out); s.start(this.soon(c), .12);
+        l.end = () => { try { g.gain.cancelScheduledValues(0); g.gain.setTargetAtTime(0, c.currentTime, .06); s.stop(c.currentTime + .4); } catch (e) { /* the page has gone quiet */ } };
+      }).catch(() => {});
+    }
+    l.t = setTimeout(() => { delete this.loops[name]; if (l.end) l.end(); }, 260);
+  },
+  // Has sounds ready before they are needed, so that they come right on time.
+  ahead(names) { const c = clips.folder && this.ctx(); if (c) for (const n of names.split(" ")) for (let i = 1; i <= (TAKES[n] || 0); i++) clips.get(`${n}-${i}`, c).catch(() => {}); },
+  stand(name, k, at) {
+    const f = STAND_IN[name]; if (f) return f(at);
+    this.note(420 * k, at, .13, { to: 640 * k, vol: .3 }); this.note(560 * k, at + .16, .2, { to: 380 * k, vol: .3 });
+  },
+});
+const STAND_IN = {
+  munch(at) { [0, .1, .21].forEach((t, i) => { sound.hiss(at + t, .075, 1500 + i * 300, .8); sound.note(260 - i * 20, at + t, .07, { to: 140, vol: .3 }); }); },
+  foam(at) { sound.hiss(at, .13, 2600, .27); }, brush(at) { sound.hiss(at, .13, 3000, .27); },
+  shower(at) { sound.hiss(at, .42, 2600, .24); sound.hiss(at + .1, .4, 3800, .16); },
+  pop(at) { sound.note(520, at, .08, { to: 1250, type: "sine", vol: .3 }); },
+  gargle(at) { sound.hiss(at, .3, 1100, .6); sound.hiss(at + .24, .3, 1500, .6); sound.hiss(at + .5, .34, 1200, .6); [0, .16, .33, .52].forEach((t, i) => sound.note(360 + i * 60, at + t, .1, { to: 620, type: "sine", vol: .2 })); },
+  splash(at) { sound.hiss(at, .32, 1300, .6); [.18, .28, .4].forEach((t, i) => sound.note(420 + i * 130, at + t, .09, { to: 900 + i * 160, type: "sine", vol: .24 })); },
+  leaves(at) { [0, .11, .25, .34].forEach((t, i) => sound.hiss(at + t, .13, 3400 + (i % 2) * 1200, .4)); },
+  chimes(at) { [1319, 1760, 2093].forEach((f, i) => sound.note(f, at + i * .11, .5, { type: "sine", vol: .22 })); },
+  whoosh(at) { sound.hiss(at, .2, 800, .5); sound.hiss(at + .07, .22, 1800, .4); }, snore() {},
+};
+
+// Somebody makes its noise. k: higher and quicker. A card's list says which sounds make up its noise (28-album.js).
+const cry = (a, k = 1, gain = 1) => {
+  const l = a.c ? a.c.a : [[a.id]], who = a.c ? a.c.id : a.id; sound.hush(who); if (!l) return sound.tune(a.c.no, k);
+  for (const [name, rate = 1, at = 0, g = 1] of l) sound.play(name, { rate: rate * k, gain: g * gain, at: at / k, call: who });
+};
 
 // ---------- how it looks ----------
 const FONT = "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";
@@ -1431,11 +1631,12 @@ const STYLE = `
   --page:#eaf6df;--card:#fff;--ink:#21382f;--soft:#587065;--edge:#cfe0c2;--line:#e6efdd;--well:#eef4e7;
   --am:#ffecb9;--am2:#e9ab26;--any:#d2effc;--any2:#3f9fce;--pm:#e4dcff;--pm2:#8d78e2;--done:#d9f3cd;--done2:#4da257;
   --go:#ffcf3f;--go2:#d79a00;--goi:#3b2a00;
-  --sky1:#8fdcf0;--sky2:#ffe9b8;--cloud:#fff;--far:#a9dca0;--mid:#7ccb76;--gr1:#5dbb63;--gr2:#3e9a50;--vol:#b06a4f;--vol2:#92503b;--leaf:#4db35c;--leaf2:#2f8d4b;--trunk:#a8743f;--trunk2:#7c5128;--rock:#9aa8ad;--tuft:#37914a;
   font-family:"Animal Stars","Baloo 2","Nunito",ui-rounded,"SF Pro Rounded",system-ui,sans-serif;font-weight:500;color:var(--ink);-webkit-tap-highlight-color:transparent}
 :host(.night){--page:#16204a;--card:#2a3668;--ink:#f4f6ff;--soft:#b9c4ea;--edge:#121a3c;--line:#3a4780;--well:#1f2a58;
   --am:#4b4364;--am2:#ffc95c;--any:#274a6d;--any2:#7fcbf0;--pm:#40397a;--pm2:#bcaeff;--done:#25574d;--done2:#8fe0a0;
-  --sky1:#1b2454;--sky2:#5a4b8c;--cloud:#7d78b8;--far:#3d4a80;--mid:#2f5f6b;--gr1:#2a6b5a;--gr2:#1e4f4a;--vol:#5b3b57;--vol2:#472c48;--leaf:#2f7d5c;--leaf2:#205f4a;--trunk:#6b4a55;--trunk2:#4c3340;--rock:#5e6a86;--tuft:#3a8a6c}
+}
+:host,.hills{--sky1:#8fdcf0;--sky2:#ffe9b8;--cloud:#fff;--far:#a9dca0;--mid:#7ccb76;--gr1:#5dbb63;--gr2:#3e9a50;--vol:#b06a4f;--vol2:#92503b;--leaf:#4db35c;--leaf2:#2f8d4b;--trunk:#a8743f;--trunk2:#7c5128;--rock:#9aa8ad;--tuft:#37914a}
+:host(.night),:host(.night) .hills{--sky1:#1b2454;--sky2:#5a4b8c;--cloud:#7d78b8;--far:#3d4a80;--mid:#2f5f6b;--gr1:#2a6b5a;--gr2:#1e4f4a;--vol:#5b3b57;--vol2:#472c48;--leaf:#2f7d5c;--leaf2:#205f4a;--trunk:#6b4a55;--trunk2:#4c3340;--rock:#5e6a86;--tuft:#3a8a6c}
 *{box-sizing:border-box}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer;text-align:left;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:4px solid #2f7fe0;outline-offset:2px}
@@ -1458,7 +1659,7 @@ svg{display:block}
 .count{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:99px;padding:5px 18px 5px 9px;font-size:30px;font-weight:700;line-height:1;box-shadow:0 4px 0 var(--edge)}
 .count .st{font-size:36px}
 .goal{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:20px;padding:8px 16px 8px 11px;box-shadow:0 4px 0 var(--edge);width:290px;max-width:100%}
-.goal .em{font-size:32px}.goal .gt{flex:1;min-width:0;font-size:17px;line-height:1.15}
+.goal .gt{flex:1;min-width:0;font-size:17px;line-height:1.15}
 .goal b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .goal small{font-size:14.5px;color:var(--soft)}
 .goal.under{width:100%}
@@ -1580,7 +1781,7 @@ dialog.clear .body{padding:14px 0 20px}
 .half{position:absolute;inset:0}
 .present{display:block;width:190px;margin:26px auto 10px}.present .gf{width:100%;overflow:visible}
 .eggbox{display:block;margin:18px auto 12px;width:min(270px,62vw);transform-origin:50% 90%;cursor:pointer}
-.eggbox .eggart{width:100%;overflow:visible}
+.eggbox .eggart{display:block;width:100%;overflow:visible}@media (min-aspect-ratio:1/1) and (max-height:480px){.eggbox{width:min(230px,50vh);margin:12px auto 8px}}
 .say{color:#fff;font-size:27px;font-weight:700;text-align:center;text-shadow:0 2px 0 rgba(0,0,0,.25)}
 .names{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .chip{border-radius:99px;background:var(--well);color:var(--ink);box-shadow:0 4px 0 var(--edge);padding:10px 18px;font-size:19px;font-weight:600;min-height:46px;display:inline-flex;align-items:center;gap:7px}
@@ -1614,7 +1815,7 @@ input[type=text]{font:inherit;font-size:20px;width:100%;min-height:54px;border-r
 .vs b{display:block;font-weight:600;font-size:16px}
 .lines{padding:5px 16px 14px;font-size:16px;line-height:1.25;display:grid;gap:5px}
 .lines b{font-weight:600}
-.flip{perspective:1400px;width:min(380px,calc(100vw - 32px));margin:0 auto}
+.flip{perspective:1400px;width:min(380px,calc(100vw - 38px));margin:0 auto}
 .back{border-radius:28px;background:var(--k);padding:11px;aspect-ratio:380/600}
 .back div{height:100%;border-radius:19px;background:var(--k2);display:grid;place-items:center;color:var(--k)}
 .back .ki{width:46%}
@@ -1746,6 +1947,58 @@ dialog.clear .btn.go,dialog.clear .chip[aria-pressed=true]{color:var(--goi);back
   .hatch .vs,.hatch .lines{display:none}.hatch .stats{padding-bottom:16px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+`;
+
+// ---------- how the purse, the star shop and a swap look ----------
+const STARS_STYLE = `
+/* the purse: how many stars, and what they are being saved for */
+.gp{display:grid;grid-template:100%/100%;place-items:center;flex:none;width:42px;height:44px;font-size:32px}.gp>svg:not(.ic){max-width:100%;max-height:100%;width:auto;height:100%;overflow:visible}.gp .em{font-size:1em}.gp .ic{color:var(--any2);font-size:34px}
+.goal .sm,.small .goal b,.small .goal .lg{display:none}.small .goal .sm{display:inline}
+.goal.hot{background:linear-gradient(#ffe07a,#ffb62e);color:#3b2a00;box-shadow:0 4px 0 #d08c00}.goal.hot small{color:#5e4600;font-weight:600}
+.goal small .st{width:1.1em;height:1.1em;vertical-align:-.18em;display:inline-block}
+.purse.small{display:flex;align-items:center;gap:8px}.small .count{font-size:24px;min-height:50px;padding:5px 15px 5px 9px;gap:6px}.small .count .st{font-size:30px}
+.small .goal{width:auto;min-height:50px;border-radius:99px;padding:4px 15px 4px 9px;gap:7px}.small .gp{width:32px;height:38px;font-size:27px}.small .gp .ic{font-size:27px}.small .goal .gt{font-size:16px;font-weight:600}.small .goal small{font-size:16px;font-weight:600;color:inherit;white-space:nowrap}.small .bar{width:66px;height:7px;margin:0 0 4px}.small .goal .bar+small{font-size:14px}
+.hud.purse{left:calc(12px + var(--sl));top:calc(164px + var(--st))}.hud.purse .count,.hud.purse .goal:not(.hot){box-shadow:0 4px 0 rgba(20,50,30,.2)}.hud.purse .count{background:var(--card);color:var(--ink)}
+.placing .purse,.placing .first{display:none}.land-v:has(.first:not([hidden])) .hud.purse{top:calc(12px + var(--st))}
+
+/* nobody lives here yet: the first egg or pack, and what it costs */
+.first{left:50%;top:54%;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:12px;background:var(--card);color:var(--ink);border-radius:36px;padding:22px 34px 20px;box-shadow:0 6px 0 rgba(20,50,30,.22)}.first[hidden]{display:none}.first:active{transform:translate(-50%,-49%)}
+.first .gp{width:auto;height:min(46vw,24dvh)}.first b{display:flex;align-items:center;gap:5px;font-size:34px;font-weight:700;line-height:1}.first .bar{width:150px;height:12px;margin:0}.first.can{background:linear-gradient(#ffe9a6,#ffc94a);color:#3b2a00;box-shadow:0 6px 0 #d08c00}.first .tag{font-size:21px;padding:8px 24px}
+
+/* the star shop */
+.shop header small{display:block;font-size:16px;font-weight:500;color:var(--soft);margin-top:1px}
+.rew .rp{flex:none;width:52px;height:54px;display:grid;grid-template:100%/100%;place-items:center}.rew .rp>svg{max-width:100%;height:100%;width:auto;overflow:visible}.rew .rp .em{width:auto}
+.rew b{font-weight:600}.rew small .st{width:1.15em;height:1.15em}
+.fl{position:absolute;right:12px;top:-8px;display:flex;align-items:center;gap:4px;background:var(--any2);color:#fff;border-radius:99px;padding:2px 11px 2px 8px;font-size:14px;font-weight:600;line-height:1.3}:host(.night) .fl{color:#16204a}
+.rew:not(.tall) .fl{right:-4px;top:-9px;width:29px;height:29px;padding:0;justify-content:center;border-radius:50%;font-size:17px}.rew:not(.tall) .fl span{display:none}
+.choose header{display:flex;align-items:center;gap:10px 16px;padding-right:54px;flex-wrap:wrap}.choose h2{font-size:27px;font-weight:700;line-height:1.1}.choose .count{background:var(--well);box-shadow:none}.choose>p{font-size:19px;color:var(--soft);margin-top:8px}
+.bigs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;margin-top:20px}
+.rew.tall{flex-direction:column;justify-content:center;gap:9px;padding:18px 12px 16px;text-align:center;border-radius:26px;font-size:21px}.tall .rp{width:100%;height:min(170px,21dvh)}.rew.tall .rt{flex:none;width:100%}.rew.tall small{justify-content:center;font-size:20px;font-weight:600;margin-top:3px}.rew.tall .bar{width:min(180px,80%);height:12px;margin:7px auto 4px}.rew.tall .tag{font-size:19px;padding:7px 22px}
+.choose .rews{padding:14px 0 0;gap:12px}
+
+/* a swap */
+dialog.swapd{width:min(540px,calc(100vw - 24px))}.swap{gap:13px}
+.tp.egg,.tp.pack,.tp.reward{display:grid;grid-template:100%/100%;place-items:center;height:min(170px,20dvh)}.swap .tp>svg{height:100%;width:auto;overflow:visible}.swap .tp .em{font-size:min(110px,14dvh)}
+.chart{--s:min(38px,(100vw - 148px)/10);display:grid;grid-template-columns:repeat(var(--n),var(--s));gap:4px;justify-content:center;background:var(--well);border-radius:20px;padding:12px 14px}
+.chart.many{--s:min(32px,(100vw - 140px)/10,3.600dvh);gap:3px}.chart.tiny{--s:min(20px,(100vw - 150px)/20);gap:2px}
+.chart i{display:block;width:var(--s);height:var(--s)}.chart .st{width:100%;height:100%}.chart i:not(.on) path{fill:none;stroke:var(--soft);opacity:.42}.chart i:not(.on) path+path{display:none}
+.bar.long{width:min(420px,100%);height:22px;border-radius:22px;margin:4px 0}.bar.long i{border-radius:22px}
+.sums{display:flex;align-items:center;justify-content:center;gap:5px;font-size:29px;font-weight:700;line-height:1.1}.sums .st{font-size:32px}.sums .to{transform:scaleX(-1);margin:0 9px;font-size:26px;color:var(--soft)}.sums .now{min-width:1.1em;text-align:right}
+.swap .then{font-size:18px}.swap:has(.many,.tiny) .tp{height:min(170px,16dvh)}.swap .btn{white-space:nowrap}
+@media (min-width:600px){.choose .rews{grid-template-columns:repeat(2,minmax(0,1fr))}.bigs{gap:18px}}
+@media (min-width:900px){.choose .rews{grid-template-columns:repeat(3,minmax(0,1fr))}.choose h2{font-size:34px}.choose>p{font-size:21px}.rew.tall{font-size:25px;padding:22px 16px 20px}.rew.tall small{font-size:23px}}
+@media (min-width:900px) and (min-height:960px){dialog.swapd{width:min(660px,100vw)}.swap{padding:36px 40px 34px;gap:17px}.tp.egg,.tp.pack,.tp.reward{height:210px}.swap .tp .em{font-size:130px}.chart{--s:44px;gap:6px;padding:16px 20px}.chart.many{--s:37px;gap:5px}.chart.tiny{--s:24px;gap:3px}.sums{font-size:38px}.sums .st{font-size:42px}.swap .btn{min-height:74px;font-size:25px}}
+@media (min-aspect-ratio:1/1) and (max-height:480px){.swap .btns{grid-template-columns:repeat(auto-fit,minmax(0,1fr));grid-auto-flow:column}.chart.many.many{--n:20!important;--s:min(20px,(100vw - 380px)/20);gap:2px}.swap:has(.many)>p:not(.then){display:none}.swap{grid-template-columns:auto minmax(0,1fr);justify-items:start;text-align:left;gap:8px 20px;padding:16px 20px}dialog.swapd{width:min(720px,calc(100vw - 24px))}.swap .tp{grid-row:1/9;height:min(190px,48dvh)}.swap .chart{justify-self:start;--s:min(24px,5.500dvh);padding:8px 10px}.swap .sums{justify-content:flex-start;font-size:23px}.swap h2{padding-right:50px}.swap .btn{min-height:46px;font-size:18px}.rew.tall{flex-direction:row;gap:14px;padding:10px 16px}.tall .rp{width:84px;height:92px}.rew.tall .rt{flex:1;width:auto;text-align:left}.rew.tall small{justify-content:flex-start}.rew.tall .bar{margin:6px 0 4px}}
+@media (min-aspect-ratio:1/1) and (max-height:350px){.swap>p:not(.then){display:none}.swap .btns{gap:8px}.swap .btn{font-size:16px;padding-left:8px;padding-right:8px;gap:5px}}
+@media (max-width:480px){.swap .btns.two{grid-template-columns:auto minmax(0,1fr)}}@media (max-width:379px){.swap .btns{gap:9px}.swap .btn{font-size:17px;padding-left:10px;padding-right:10px;gap:5px;min-height:54px}}
+@media (max-aspect-ratio:1/1) and (max-height:680px){.swap{gap:10px;padding-top:18px;padding-bottom:18px}.swap:has(.many)>p:not(.then){display:none}.swap:has(.many,.tiny) .tp{height:14dvh}}
+@media (min-aspect-ratio:1/1){
+  .small .count{font-size:max(22px,calc(var(--u,8px)*2));min-height:max(46px,calc(var(--u,8px)*3.9))}.small .count .st{font-size:max(26px,calc(var(--u,8px)*2.4))}.small .goal{min-height:max(46px,calc(var(--u,8px)*3.9));padding:4px max(14px,calc(var(--u,8px)*1.3)) 4px max(9px,calc(var(--u,8px)*.8))}
+  .small .gp{width:max(30px,calc(var(--u,8px)*2.6));height:max(36px,calc(var(--u,8px)*3.1));font-size:max(25px,calc(var(--u,8px)*2.2))}.small .goal small{font-size:max(16px,calc(var(--u,8px)*1.35))}.small .goal .bar+small{font-size:max(14px,calc(var(--u,8px)*1.2))}.small .bar{width:max(66px,calc(var(--u,8px)*6))}
+  .hud.purse{top:calc(max(66px,calc(var(--u)*4.9)) + var(--st))}.first .gp{height:27dvh}
+}
+@media (max-height:680px){.first{padding:15px 28px 14px;gap:9px}.first .gp{height:22dvh}.first b{font-size:28px}}
+@container (min-width:1240px){.rew .rp{width:60px;height:62px}.bank .gp{width:48px;height:52px;font-size:38px}}
 `;
 
 // ---------- how battles look ----------
@@ -1909,7 +2162,7 @@ dialog.arena>.body{height:100%}
 // ---------- how the sanctuary looks ----------
 const HAVEN_STYLE = `
 /* the way in */
-.play{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:10px}.play[hidden]{display:none}.play:has([hidden]){grid-template-columns:1fr}
+.play{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:10px}.play[hidden]{display:none}.play:has(>.sanc[data-k=animals][hidden]),.play:has(>.bout[hidden]){grid-template-columns:1fr}
 .sanc{position:relative;display:block;width:100%;height:106px;border-radius:24px;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2) 60%);box-shadow:0 5px 0 var(--gr2);transition:transform .08s,box-shadow .08s;isolation:isolate}
 .sanc[hidden],.zoo .sanc{display:none}.sanc:active{transform:translateY(3px);box-shadow:0 2px 0 var(--gr2)}
 .sanc .sl{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
@@ -1988,7 +2241,7 @@ const HAVEN_STYLE = `
 .tour{position:absolute;inset:0;z-index:4000;background:rgba(18,40,30,.55);display:grid;place-items:center;padding:calc(12px + var(--st)) 12px calc(12px + var(--sb));touch-action:auto}
 .tc{position:relative;width:min(100%,760px);max-height:100%;grid-template-columns:minmax(0,1fr);background:var(--card);color:var(--ink);border-radius:30px;padding:12px;display:grid;gap:12px;box-shadow:0 8px 0 rgba(10,30,20,.3)}
 .ts{position:relative;width:100%;aspect-ratio:16/9;border-radius:22px;overflow:hidden;background:linear-gradient(#8fdcf0,#ffe9b8 56%,#5dbb63 56%,#3e9a50);container-type:size}
-.ts>*{position:absolute}.ts .an,.ts .food,.ts .tl,.ts .th,.ts .hand{width:100%;height:auto;overflow:visible}.ts .hd{width:15%;z-index:9}
+.ts>*{position:absolute}.ts .rain,.ts .late{opacity:0}.ts .unlit .hh{opacity:.2}.ts .an,.ts .food,.ts .tl,.ts .th,.ts .hand{width:100%;height:auto;overflow:visible}.ts .hd{width:15%;z-index:9}
 .tc p{font-size:21px;font-weight:600;line-height:1.25;text-align:center;min-height:2.5em;display:grid;place-items:center;text-wrap:balance;padding:0 6px}
 .tn{display:flex;align-items:center;justify-content:space-between;gap:12px}.tn .dots{margin:0;gap:9px}.tn .dots i{width:13px;height:13px}
 .tn .btn{min-width:0;flex:0 1 96px;min-height:62px;font-size:30px;justify-content:center}.tn .btn.go{flex:0 1 190px}
@@ -2009,7 +2262,7 @@ const HAVEN_STYLE = `
   .care-v .plate{padding:max(7px,calc(var(--u)*.6)) max(14px,calc(var(--u)*1.1))}
   .tc{width:min(calc(var(--u)*62),calc((100dvh - 260px)*1.78));min-width:340px;padding:calc(var(--u)*1)}.tc p{font-size:max(18px,calc(var(--u)*1.7));min-height:1.4em}.tn .btn{min-height:max(48px,calc(var(--u)*3.8))}
 }
-@media (max-width:359px){.meter .mh{gap:1px}.meter .mh i{width:17px;height:17px}.meter .gf{width:34px}.meter{padding-left:11px;gap:6px}}
+@media (max-width:359px){.mirror{width:90cqw}.big .think{--t:calc(var(--w)*.19);margin-left:-18px}.meter .mh{gap:1px}.meter .mh i{width:17px;height:17px}.meter .gf{width:34px}.meter{padding-left:11px;gap:6px}}
 /* a phone on its side */
 @media (min-aspect-ratio:1/1) and (max-height:480px){
   .bench{min-height:74px}.fd,.grip{width:72px}.use{padding:5px;font-size:17px;gap:5px}.use .tl{width:42px}.big{--w:min(46cqw,104cqh)}
@@ -2043,31 +2296,27 @@ const ALBUM_STYLE = `
 .atile small .st{width:1.05em;height:1.05em;vertical-align:-.16em}
 .atile .bar{background:rgba(255,255,255,.28)}.atile .bar i{background:#ffd34d}
 .atile .dn{font-size:16px;font-weight:600;align-self:flex-start;margin-top:14px}
-.atile.hot{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow:0 5px 0 #d79a00}
-.atile .waitn{position:absolute;right:-13px;top:-3px;min-width:25px;height:25px;border-radius:13px;background:#e5484d;color:#fff;font-size:16px;font-weight:700;font-style:normal;display:grid;place-items:center;padding:0 5px;transform:rotate(7deg)}
 .play .atile{grid-column:1/-1}
-/* opening a packet */
+/* opening a pack */
 .packbox{display:block;margin:20px auto 18px;width:min(230px,52vw);transform-origin:50% 60%}.packbox .pkt{display:block;width:100%;overflow:visible}
-.unpack>.names{margin-top:6px}
 .found .in{padding-bottom:2px}.found .ah em{color:#5b7265}
-.pane{height:232px;margin:0 11px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 3px var(--k);padding:10px}
-.photo{position:relative;display:block;width:100%;height:100%}.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.photo i{display:none;position:absolute;inset:0;place-content:center;justify-items:center;gap:8px;font-style:normal;color:#8fa398;text-align:center}.photo.gone i{display:grid}.photo.gone img{display:none}
-.pane .photo:not(.here):not(.gone) i{display:grid;animation:late .3s 6s both}@keyframes late{from{opacity:0}}
-.photo .np{width:46%;max-width:62px;margin:auto}.photo small{font-size:16px;font-weight:600;color:#5b7265;line-height:1.2}
+.pane{height:232px;margin:0 11px;border-radius:14px;background:radial-gradient(circle at 50% 44%,color-mix(in srgb,var(--k) 12%,#fff),color-mix(in srgb,var(--k) 58%,#fff) 74%);padding:9px}
+.photo{position:relative;display:block;width:100%;height:100%;container-type:size}.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+/* a token, for a picture that won't come */
+.tok{display:none;position:absolute;left:50%;top:50%;width:min(88cqw,88cqh);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 36% 30%,color-mix(in srgb,var(--k) 50%,#fff),var(--k) 72%);box-shadow:inset 0 0 0 3cqmin rgba(255,255,255,.65),0 1.500cqmin 0 rgba(20,50,30,.25);color:#fff;font-style:normal;text-align:center;place-content:center;justify-items:center;gap:4%}
+.tok span{width:34cqmin}.tok span svg{width:100%;height:auto}.tok b{font-size:11.500cqmin;font-weight:700;line-height:1.05;max-width:76cqmin;text-shadow:0 1px 2px rgba(0,0,0,.35);overflow-wrap:anywhere}
+.photo.gone .tok{display:grid}.photo.gone img{display:none}.photo:has(>img[src]):not(.here):not(.gone) .tok{display:grid;animation:late .3s 6s both}@keyframes late{from{opacity:0}}
 .types{display:flex;gap:6px}.types span{color:#fff;border-radius:99px;padding:3px 11px;font-size:14.5px;font-weight:600}
 .found .stats div{grid-template-columns:66px 1fr 30px}
 .fam{padding:7px 15px 2px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600}.fam>div{display:flex;gap:7px;margin-left:auto}
-.fam button,.fam .self{width:54px;height:54px;border-radius:13px;background:#fff;box-shadow:inset 0 0 0 2px #dbe6d2;padding:5px;color:#7d9186;font-size:22px;font-weight:700;display:grid;place-items:center}.fam .self{box-shadow:inset 0 0 0 3px var(--k)}.fam .no{background:#eef3e8}
+.fam button,.fam .self{width:54px;height:54px;border-radius:13px;background:color-mix(in srgb,var(--k) 24%,#fff);padding:3px;color:#7d9186;font-size:22px;font-weight:700;display:grid;place-items:center}.fam .self{box-shadow:inset 0 0 0 3px var(--k)}.fam .no{background:#eef3e8}
 .lines .cr{font-size:13px;color:#5b7265;line-height:1.25}
 .cover{position:absolute;inset:0;aspect-ratio:auto;z-index:2}.cover div .st{width:42%;height:auto}.flip.still{position:relative}
 /* the album itself */
-.next{display:flex;align-items:center;gap:16px;width:100%;margin-top:14px;border-radius:20px;padding:12px 18px;text-align:left;background:var(--well);color:var(--ink)}
-.next .pkt{width:52px;flex:none;overflow:visible;transform:rotate(-6deg)}.next span{flex:1;min-width:0;display:grid;gap:7px;font-size:18px;font-weight:600}.next b{font-size:22px;font-weight:700}.next small{font-size:16px;font-weight:500;color:var(--soft)}.next small .st{width:1.05em;height:1.05em;vertical-align:-.16em}
-button.next{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow:0 5px 0 #d79a00}button.next small{color:#5e4600}
+.next{margin-top:18px;max-width:460px}
 .kinds .gems{margin-right:2px}
 .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:9px}
-.slot{position:relative;border-radius:16px;padding:20px 5px 6px;background:#fff;box-shadow:inset 0 0 0 3px var(--k),0 3px 0 var(--edge);color:#21382f;display:grid;gap:3px;text-align:center;min-width:0;transition:transform .08s}
+.slot{position:relative;border-radius:16px;padding:20px 5px 6px;background:color-mix(in srgb,var(--k) 20%,#fffdf5);box-shadow:inset 0 0 0 3px var(--k),0 3px 0 var(--edge);color:#21382f;display:grid;gap:3px;text-align:center;min-width:0;transition:transform .08s}
 .slot:active{transform:scale(.97)}.slot .photo{height:78px}.slot b{font-size:15px;font-weight:600;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .slot>small{position:absolute;left:10px;top:6px;font-size:13px;font-weight:600;color:#5b7265}.slot>.gems{position:absolute;right:9px;top:9px;color:var(--rc)}.slot>.gems svg{width:9px;height:9px}
 .slot.no{background:var(--well);box-shadow:none;color:var(--soft);place-items:center;min-height:125px}.slot.no>small{color:inherit}.slot.no i{font-style:normal;font-size:30px;font-weight:700;opacity:.5}
@@ -2084,10 +2333,15 @@ button.next{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow
   .zoo:has(>.atile:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) 230px}
   .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])){grid-template-columns:420px minmax(0,1fr) 220px 176px;gap:18px}
   .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])):has(>.bout[hidden]){grid-template-columns:420px minmax(0,1fr) 220px}
-  .zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])):has(>.bout:not([hidden])){grid-template-columns:minmax(0,1fr) 220px 220px}
+  .zoo:has(>.sanc[data-k=animals][hidden]):has(>.atile:not([hidden])):has(>.bout:not([hidden])){grid-template-columns:minmax(0,1fr) 220px 220px}
   .zoo:has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(4,1fr)}.zoo:has(>.atile:not([hidden])) .shelf div button:nth-child(n+5){display:none}
-  .zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(8,1fr)}.zoo:has(>.sanc[hidden]):has(>.atile:not([hidden])) .shelf div button:nth-child(-n+8){display:grid}
+  .zoo:has(>.sanc[data-k=animals][hidden]):has(>.atile:not([hidden])) .shelf div{grid-template-columns:repeat(8,1fr)}.zoo:has(>.sanc[data-k=animals][hidden]):has(>.atile:not([hidden])) .shelf div button:nth-child(-n+8){display:grid}
   .zoo .atile:not([hidden]){display:flex}
+}
+/* All four side by side need a wide page. With Home Assistant's own menu open there isn't the room, and My animals has its button at the top as well. */
+@container (min-width:1560px) and (max-width:1819px){
+  .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])):has(>.bout:not([hidden])){grid-template-columns:minmax(0,1fr) 230px 190px}
+  .zoo:has(>.sanc:not([hidden])):has(>.atile:not([hidden])):has(>.bout:not([hidden]))>.shelf{display:none}
 }
 @container (min-width:940px){
   .atile{height:auto;min-height:106px;flex-direction:column;align-items:stretch;gap:0;padding:11px 14px 12px}
@@ -2095,6 +2349,131 @@ button.next{background:linear-gradient(#ffd75e,#ffb62e);color:#3b2a00;box-shadow
   .atile .bar{grid-row:3;margin-right:60px}.atile small{grid-row:4;font-size:15px}
 }
 @container (min-width:1560px){.atile{min-height:140px;padding:15px 18px 14px}.atile .dt b{font-size:27px;padding-right:0}.atile .dn{left:18px;top:47px;font-size:17px}.atile .dp{width:64px;right:18px;top:22px}.atile .bar{margin-right:78px}.atile small{font-size:16px}}
+`;
+
+// ---------- how the two worlds look ----------
+const WORLDS_STYLE = `
+/* the shore has colours of its own */
+.shore{--sky1:#93d3f6;--skym:#dff1fb;--sky2:#ffe3d0;--far:#b5b3ea;--far2:#9c9ade;--mid:#8fd3ae;--gr1:#a2d86a;--gr2:#68b653;--sea1:#8be0ee;--sea2:#3fb2df;--sand1:#fbe7b5;--sand2:#eccb87;--rock:#b3a7b8;--tuft:#4fa24e}
+:host(.night) .shore{--sky1:#1b2454;--skym:#42376f;--sky2:#6a4b86;--far:#49478a;--far2:#3d3b78;--mid:#2f5f72;--gr1:#35705a;--gr2:#24544c;--sea1:#2f6d92;--sea2:#1f4c78;--sand1:#8d7c77;--sand2:#6f6065;--rock:#6a6488;--tuft:#3a8a6c}
+
+.shore .land-v,.door.shore{background:linear-gradient(var(--sky1),var(--skym) 25%,var(--sky2) 42%)}
+
+/* a picture that is out and about: always whole, upright and as it came, with nothing on it */
+.figure{position:relative;display:block;aspect-ratio:1}.figure .photo{position:absolute;inset:0}
+.figure .sh{position:absolute;left:15%;right:15%;bottom:2%;height:9%;border-radius:50%;background:#0b3b22;opacity:.2}.fr .figure .sh,.pet .figure .sh{display:none}
+.pet.card{transform:translate(-50%,-95%)}.pet.card:before{left:15%;right:15%;height:9%;bottom:2%;opacity:.2}.care-v.card .shade,.fr.card .shade{left:13%;right:13%;bottom:1%;height:10%;opacity:.18}
+/* the puddle it stands in when it needs a bath, and the bath itself, all behind it */
+.pud{position:absolute;left:-17%;width:134%;bottom:-7%}.beneath>i{position:absolute;transform:translate(-50%,-50%)}.pud svg,.beneath svg{display:block;width:100%;height:auto;overflow:visible}
+.beneath{position:absolute;inset:0;z-index:0;pointer-events:none}.beneath .pool,.beneath .murk,.beneath .suds{position:absolute;left:-17%;width:134%;bottom:-25%}.murk,.suds{transition:opacity .4s}.suds{opacity:0}
+.beneath .fo{transform:translate(-50%,-50%) scale(0);transition:transform .4s cubic-bezier(.3,1.5,.5,1),opacity .4s}.fo b{display:block}.beneath .muck{transform:none;background:#7a5233;width:12px;height:19px}
+
+/* the first choice */
+.gate-v{position:relative;height:100%;display:flex;flex-direction:column;gap:12px;padding:calc(12px + var(--st)) calc(12px + var(--sr)) calc(14px + var(--sb)) calc(12px + var(--sl));background:linear-gradient(#8fdcf0,#fff1cf);color:#21382f}
+:host(.night) .gate-v{background:linear-gradient(#16204a,#4f4384);color:#fff}
+.gate-v header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px}.gate-v .tools{position:static}.gate-v .count,.gate-v .tool{color:var(--ink)}
+.gate-v h2{order:3;flex:1 0 100%;text-align:center;font-size:30px;font-weight:700;line-height:1.05}
+.doors{flex:1;min-height:0;display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:16px}
+.door{position:relative;display:block;min-width:0;border-radius:34px;overflow:hidden;isolation:isolate;container-type:size;background:linear-gradient(var(--sky1),var(--sky2) 42%);box-shadow:0 7px 0 rgba(20,50,30,.3);transition:transform .08s,box-shadow .08s}
+.door:active{transform:translateY(4px);box-shadow:0 3px 0 rgba(20,50,30,.3)}.door:after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 7px #fffdf5;z-index:5;pointer-events:none}
+.crowd,.extra{position:absolute;inset:0;--c:min(100cqw,118cqh)}
+.crowd .sp{position:absolute;bottom:7cqh;left:50%;width:calc(var(--c)*.34);margin-left:calc(var(--c)*-.17);z-index:2}.crowd .sp1,.crowd .sp2{width:calc(var(--c)*.27);bottom:12cqh;z-index:1}.crowd .sp1{margin-left:calc(var(--c)*.175)}.crowd .sp2{margin-left:calc(var(--c)*-.455)}
+.crowd .bb{position:absolute;right:-17%;top:-38%;width:41%;aspect-ratio:1;border-radius:30%;background:#fff;display:grid;place-items:center;box-shadow:0 3px 0 rgba(20,50,30,.2)}.crowd .sp1 .bb{right:-9%}.crowd .bb svg{width:76%;height:76%}.sp:has(.figure) .bb.bb{width:36%;height:auto;right:-12%;top:-27%}.crowd .bb.ok{color:#ee4058}.crowd .bb.ok svg{width:66%;height:66%}
+.sign{position:absolute;left:50%;top:max(16px,5cqh);transform:translateX(-50%);z-index:3;background:#fffdf5;color:#21382f;border-radius:99px;padding:.32em 1.15em .42em;font-size:clamp(21px,min(6.4cqw,8.4cqh),62px);line-height:1.05;text-align:center;white-space:nowrap;box-shadow:0 .1em 0 rgba(20,50,30,.22)}
+.sign b{display:block;font-weight:700}.sign small{display:block;font-size:.5em;font-weight:600;color:#587065}
+.extra .nx{position:absolute;z-index:3;right:max(14px,4cqw);top:max(16px,5cqh);width:calc(var(--c)*.13)}.extra .gi{right:auto;left:max(14px,4cqw)}.nx svg{width:100%;height:auto;overflow:visible}
+.tojobs{align-self:center;min-width:min(320px,100%);flex:none}.tojobs small{font-size:.8em;font-weight:500;opacity:.8}.tojobs .st{font-size:1.25em}
+
+/* the two doors on the page */
+.sanc.shore{background:linear-gradient(var(--sky1),var(--sky2) 60%);box-shadow:0 5px 0 var(--sea2)}.sanc.shore:active{box-shadow:0 2px 0 var(--sea2)}
+.sanc .nx{position:absolute;left:13px;bottom:8px;width:34px}.sanc:has(>.nx) .sp2,.both .sanc.sanc .sp2{display:none}
+.both .sanc .sp0{width:58px;right:15px;bottom:6px}.both .sanc .sp1{display:none}.both .sanc .sn{font-size:18px;left:8px;top:8px;padding:3px 11px 4px}
+.play.both{grid-template-columns:repeat(2,minmax(0,1fr))}.both .bout.bout{grid-column:1/-1;flex-direction:row;align-items:flex-end;justify-content:space-between;height:80px;padding:0 16px}
+.both .bout.bout .b0{display:block;width:78px}.both .bout.bout .b1{position:static;width:78px;margin:0 0 -3px}.both .bout.bout .bw{align-self:center}.both .bout.bout b{font-size:25px}
+.bout .b1.who{transform:none;align-self:center;font-size:46px;font-weight:700;line-height:1;opacity:.45;text-align:center}
+.zoo.both .shelf{display:none}
+
+/* the ways out of the land */
+.hud[hidden],.dock [hidden]{display:none}
+.dock{right:calc(12px + var(--sr));bottom:calc(12px + var(--sb));display:flex;gap:8px}
+.dock button{position:relative;width:62px;height:62px;border-radius:20px;background:var(--card);color:var(--ink);box-shadow:0 4px 0 rgba(20,50,30,.2);display:grid;place-items:center;transition:transform .08s,box-shadow .08s}.dock button:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(20,50,30,.2)}
+.dock .ic{width:32px;height:32px}.dock .cup{width:40px}.dock .tofight{background:linear-gradient(#ffd75e,#ffb62e);box-shadow:0 4px 0 #d08c00}
+.dock .across{width:92px;overflow:hidden;isolation:isolate;background:linear-gradient(var(--sky1),var(--sky2) 60%)}.across .sl{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.across i{width:36px;height:36px;border-radius:50%;background:var(--card);color:var(--ink);display:grid;place-items:center;box-shadow:0 2px 0 rgba(20,50,30,.25)}.across i .ic{width:23px;height:23px}
+.placing .dock{display:none}
+.land-v:has(.dock>button) .tell{bottom:calc(88px + var(--sb))}
+
+/* close up, with a picture, which is never shown much larger than it is */
+.haven,.arena{--px:475px}@media (min-resolution:1.5dppx) and (min-width:760px){.haven,.arena{--px:400px}}
+.care-v.card .big{--w:min(var(--px),68cqw,66cqh);bottom:calc(var(--w)*.27)}.care-v.card.op-teeth .big{--w:min(40cqw,28cqh);bottom:2cqh}
+.bowl{position:absolute;left:50%;top:101%;width:46%;margin-left:-23%;z-index:2}.dish{width:100%;height:auto;overflow:visible}
+
+/* battles, with pictures */
+.modes.which{align-self:stretch}.modes.which button{height:42px}
+.fr.card.foe .face,.fr.card.foe.flys .face{transform:none}.nap.card .act{transform:translateY(1%) rotate(7deg)}.nap.me.card .act{transform:translate(4%,1%) rotate(-7deg)}
+.fr.card>.pow{z-index:0}.card .zz{left:98%;top:-4%}.foe.card .zz{left:-14%}
+.guest .fr.card{--w:min(var(--px),50cqw,62cqh);bottom:7cqh}
+.stage .fr.me.card{--w:min(50cqw,43cqh);left:1cqw}.stage .fr.foe.card{--w:min(43cqw,36cqh);right:1cqw}
+.cards .pal{padding-top:15px}
+.behind{position:absolute;inset:0;pointer-events:none}
+.ring.cards .shout{left:28%;top:33%;font-size:clamp(28px,calc(var(--u)*10),104px)}.ring.cards .shout.long{font-size:clamp(20px,calc(var(--u)*7.2),76px)}
+.pickv:has(.which) .send{max-height:64%}
+.medals.lots{display:grid;grid-template-columns:repeat(9,minmax(0,26px));justify-content:start;align-items:center;justify-items:center;gap:4px;width:100%}.lots .md{width:100%;height:auto;aspect-ratio:1;box-shadow:inset 0 0 0 2px var(--edge)}.lots .md.on{box-shadow:inset 0 0 0 2px rgba(255,255,255,.65),0 2px 0 rgba(20,50,30,.25)}.lots .md .ki{width:62%;height:62%}.lots .cups{width:100%;transform:scale(1.15)}
+@media (max-width:899px) and (max-height:900px){.found .pane{height:196px}}
+.found .ah{align-items:center}.found .ah .rzp{width:30px;flex:none}.found .ah .ph{color:#21382f;flex:none}.found .ah em{margin-left:auto}
+
+/* three to turn over */
+.three{display:grid;gap:12px;margin:14px auto 0;width:min(100%,430px)}
+.tcard{position:relative;display:block;width:100%;border-radius:24px;padding:6px;background:var(--k);color:#21382f;box-shadow:0 5px 0 rgba(0,0,0,.28)}.tcard.r3.up{box-shadow:0 0 0 4px #cfdcff,0 6px 0 rgba(0,0,0,.28)}.tcard.r4.up{box-shadow:0 0 0 5px #ffd353,0 7px 0 rgba(0,0,0,.28)}
+.tf{display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);align-items:center;gap:12px;background:#fffdf5;border-radius:19px;padding:9px 12px 9px 9px;height:min(172px,21dvh)}.tf .tp{display:block;height:100%;min-height:0;border-radius:14px;padding:4px;background:radial-gradient(circle at 50% 44%,color-mix(in srgb,var(--k) 12%,#fff),color-mix(in srgb,var(--k) 58%,#fff) 74%)}
+.tt{display:grid;gap:7px;justify-items:start;text-align:left}.tt b{font-size:24px;font-weight:700;line-height:1.05}.tt small{font-size:16px;font-weight:600;color:#5b7265}
+.tcover{position:absolute;inset:0;border-radius:24px;display:grid;place-items:center;background:repeating-linear-gradient(125deg,rgba(255,255,255,.1) 0 14px,transparent 14px 34px),linear-gradient(150deg,var(--f),var(--f2));box-shadow:inset 0 0 0 6px rgba(255,255,255,.5)}.tcover .st{font-size:76px}
+.unpack .tray{min-height:60px}
+
+@media (max-aspect-ratio:1/1) and (max-height:760px){.care-v.card.op-teeth .big{--w:min(30cqw,19cqh);bottom:2cqh}}
+@media (max-aspect-ratio:1/1){.land-v:has(.dock>button):not(.placing):not(:has(.first:not([hidden]))) .tell{top:calc(231px + var(--st));bottom:auto}.ring.cards .duo .shout,.ring.cards.duo .shout{top:27%}}
+@media (max-aspect-ratio:1/1) and (max-height:680px){.tf{height:16.5dvh}.unpack .tray{margin-top:12px}}
+@media (min-width:640px),(min-aspect-ratio:1/1) and (min-width:500px){
+  .three{grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:18px;width:min(100%,calc(var(--n)*250px))}.tf{grid-template-columns:minmax(0,1fr);height:auto;padding:12px 10px 14px;gap:10px}.tf .tp{height:auto;aspect-ratio:1}.tt{justify-items:center;text-align:center}.tt b{font-size:25px}.tcover .st{font-size:104px}
+  .unpack .tray.row3{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:min(620px,100%)}
+}
+@media (min-width:1100px) and (min-height:760px){dialog.packs{width:min(1160px,calc(100vw - 16px))}.packs .packbox{width:300px}.packs .say{font-size:36px}.three{gap:26px;width:min(100%,calc(var(--n)*350px))}.tf{padding:16px 14px 20px;gap:14px}.tt{gap:9px}.tt b{font-size:33px}.tt small{font-size:20px}.tt .rar{font-size:18px;padding:4px 14px}.tcover .st{font-size:140px}.packs .chip,.packs .btn{font-size:24px;min-height:70px;padding-left:28px;padding-right:28px}}
+@media (min-aspect-ratio:1/1){
+  .gate-v{gap:calc(var(--u)*1.1);padding:calc(var(--u)*1.1 + var(--st)) calc(var(--u)*1.6 + var(--sr)) calc(var(--u)*1.5 + var(--sb)) calc(var(--u)*1.6 + var(--sl))}
+  .gate-v header{display:grid;grid-template-columns:1fr auto 1fr}.gate-v h2{order:0;font-size:max(25px,calc(var(--u)*3.3))}.gate-v .count{justify-self:start}.gate-v .tools{justify-self:end}
+  .doors{grid-template-rows:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(var(--u)*1.7)}.door{border-radius:calc(var(--u)*2.6)}.door:after{box-shadow:inset 0 0 0 max(6px,calc(var(--u)*.55)) #fffdf5}
+  .tojobs{min-width:calc(var(--u)*21);min-height:max(46px,calc(var(--u)*3.7));font-size:max(18px,calc(var(--u)*1.6))}
+  .dock{gap:max(8px,calc(var(--u)*.8))}.dock button{width:max(56px,calc(var(--u)*4.9));height:max(56px,calc(var(--u)*4.9));border-radius:max(18px,calc(var(--u)*1.4))}.dock .ic{width:54%;height:54%}.dock .cup{width:64%}.dock .across{width:max(84px,calc(var(--u)*7.6))}.across i{width:max(32px,calc(var(--u)*2.9));height:max(32px,calc(var(--u)*2.9))}.dock .across i .ic{width:64%;height:64%}
+  .land-v:has(.dock>button) .tell{bottom:calc(max(14px,var(--u)*1) + var(--sb));max-width:calc(100% - 2*max(270px,var(--u)*24))}
+  .care-v.card .big{--w:min(var(--px),38cqw,74cqh);bottom:max(calc(var(--w)*.26),15cqh)}.care-v.card.op-teeth .big{--w:min(var(--px),25cqw,52cqh);bottom:5cqh}
+  .guest .fr.card{--w:min(var(--px),66cqw,52cqh);right:15cqw;bottom:16cqh}
+  .stage .fr.me.card{--w:min(var(--px),27cqw,64cqh);left:15.5cqw}.stage .fr.foe.card{--w:min(var(--px),27cqw,64cqh);right:15.5cqw}
+  .ring.cards .shout{left:50%;top:11.5%;font-size:clamp(30px,calc(var(--u)*6.4),140px)}.ring.cards .shout.long{font-size:clamp(26px,calc(var(--u)*5),110px)}.pickv:has(.which) .send{max-height:100%}
+  .modes.which{align-self:center}.modes.which button{height:max(38px,calc(var(--u)*2.5))}
+  .medals.lots{grid-template-columns:repeat(9,max(24px,calc(var(--u)*1.75)))}
+}
+@media (min-aspect-ratio:1/1) and (max-height:480px){
+  .three{width:min(100%,560px);gap:12px;margin-top:8px}.tf{padding:8px 7px 9px;gap:5px}.tf .tp{aspect-ratio:auto;height:31vh}.tt{gap:3px}.tt b{font-size:18px}.tt small{display:none}.unpack .tray{margin-top:10px;min-height:46px}.unpack .tray .btn{min-height:44px}
+  .land-v:has(.dock>button) .tell{max-width:calc(100% - 24px);bottom:calc(6px + var(--sb));font-size:15px;padding:4px 16px}
+  .hud.purse{top:calc(62px + var(--st))}.land-v:has(.dock>button) .asks{gap:9px}.land-v:has(.dock>button) .ask{width:50px;height:50px}
+  .dock{flex-direction:column;top:calc(68px + var(--st));bottom:auto}.dock.dock button{width:50px;height:50px;border-radius:17px}.dock .across i{width:30px;height:30px}
+  .send .medals.lots{display:none}
+  .stage .fr.me.card{--w:min(25cqw,58cqh);left:20.5cqw}.stage .fr.foe.card{--w:min(25cqw,58cqh);right:21cqw}.cards .stage .p1{right:0;top:58px}.cards .stage .hs i{width:13px;height:13px}.cards .stage .pn small{font-size:12px}
+  .gate-v h2{font-size:22px}.care-v.card .big{--w:min(38cqw,66cqh);bottom:19cqh}.care-v.card.op-teeth .big{bottom:9cqh}
+  .care-v.card:not(.op-teeth) .tell{left:calc(12px + var(--sl));top:calc(68px + var(--st));bottom:auto;transform:none;max-width:calc(50% - 46cqh - 22px);min-width:112px;padding:7px 14px;border-radius:18px;font-size:15px;line-height:1.2;text-align:left}
+}
+@media (min-aspect-ratio:1/1) and (max-height:480px) and (max-width:640px){.land-v:has(.dock>button) .asks{left:auto;right:calc(122px + var(--sr));transform:none}}
+/* small phones: a shorter card with its buttons two by two, and smaller frames where two people play */
+@media (max-aspect-ratio:1/1) and (max-height:760px){.found .pane{height:124px}.tray.duo{grid-template-columns:1fr 1fr;margin-top:10px}.tray.duo .btn.btn{grid-column:auto;min-height:48px;padding:6px 8px;font-size:16px}
+  .stage .fr.me.card{--w:min(45cqw,36cqh)}.stage .fr.foe.card{--w:min(38cqw,30cqh)}.duo .stage .fr.me.card{--w:min(42cqw,32cqh)}.duo .stage .fr.foe.card{--w:min(36cqw,28cqh)}}
+@media (max-width:359px){.duo .bts{display:none}}
+@media (min-aspect-ratio:1/1) and (max-height:480px){.side-by:has(.tray.duo){display:grid;grid-template-columns:auto minmax(0,250px);gap:16px;justify-content:center;align-items:start}.side-by .tray.duo{margin:0;position:sticky;top:12px;grid-template-columns:1fr}.tray.duo .btn.btn{grid-column:auto;min-height:48px;padding:6px 10px;font-size:17px}}
+@media (min-aspect-ratio:1/1) and (max-height:480px) and (max-width:700px){.duo .decks{gap:10px}.duo .deck{gap:6px}.duo .mv.mv{grid-template-columns:auto;justify-items:center;padding:4px 2px}.duo .mv>.vi,.duo .mv>.ki,.duo .mv.sp>.ki{width:24px;height:24px}.duo .pw svg{width:11px;height:11px}.tf .tp{height:25vh}}
+@container (min-width:940px){.play.both{grid-template-columns:repeat(2,minmax(0,1fr)) 128px;max-width:none}.both .bout.bout{grid-column:auto;height:106px;flex-direction:column;align-items:center;justify-content:flex-start;padding:12px 4px 0}.both .bout.bout .b0{display:none}.both .bout.bout .b1{position:absolute;bottom:0;left:50%;margin:0 0 0 -35px;width:70px}.both .bout.bout .bw{align-self:auto}.both .bout.bout b{font-size:21px}.both .bout.bout .b1.who{bottom:6px;font-size:40px}}
+@container (min-width:1560px){
+  .zoo.zoo.both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 190px;gap:20px}.zoo.zoo.both:has(>.bout[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .zoo .sanc .nx{width:58px;left:22px;bottom:12px}.zoo.both .sanc .sp0{width:100px;right:28px;bottom:8px}.zoo.both .sanc .sp1{display:block;width:84px;right:152px;bottom:20px}.zoo.both .sanc .sn{font-size:28px;left:16px;top:14px;padding:6px 18px 8px}
+  .zoo.both .bout.bout{height:auto;padding:15px 4px 0}.zoo.both .bout.bout .b1{width:104px;margin-left:-52px}.zoo.both .bout.bout b{font-size:26px}.zoo.both .bout.bout .b1.who{font-size:64px;bottom:12px}
+}
 `;
 
 // ---------- the page ----------
@@ -2116,24 +2495,28 @@ class Page extends HTMLElement {
     cfg.battles_free = Math.max(0, int(c.battles_free, 1));
     cfg.battles_per_job = Math.max(0, int(c.battles_per_job, 1));
     cfg.gift_every = Math.min(12, Math.max(1, int(c.gift_every, 6)));
-    // An album is a setting of its own: {list: where its cards are listed, first: stars for the first packet, every: for each one after}.
-    if (c.album && c.album.list) cfg.album = { ...c.album, first: Math.max(1, int(c.album.first, 15)), every: Math.max(1, int(c.album.every, 20)) }; else delete cfg.album;
+    // An album is a setting of its own: {list: where its cards are listed, size: cards in a pack, first: stars for the very first pack, every: for each one after}.
+    if (c.album && c.album.list) { const size = Math.min(5, Math.max(1, int(c.album.size, 3))); cfg.album = { ...c.album, size, first: Math.max(1, int(c.album.first, 15)), every: Math.max(1, int(c.album.every, 20 * size)) }; } else delete cfg.album;
     if (this.st) this.st.stop();
-    this.cfg = cfg; talk.engine = c.voice || "";
+    this.cfg = cfg; clips.from(c.sounds);
     this.st = new Store(cfg, (k, before) => this.changed(k, before));
     this.busy = {};
     this.mine = new Set();
-    this.hold = null;
+    this.hold = this.near = null;
+    // Whatever was open belongs to the old settings.
+    [...(this.stack || [])].reverse().forEach((d) => d.close()); this.gate = this.hv = this.arena = this.vault = this.bookOf = this.packing = this.shop = null;
     this.build(); this.loadAlbum();
     if (this.h) this.st.hass = this.h;
     if (this.isConnected) this.st.start();
   }
-  set hass(h) { this.h = talk.hass = h; if (this.st) this.st.hass = h; }
+  set hass(h) { this.h = h; if (this.st) this.st.hass = h; }
   get hass() { return this.h; }
 
   connectedCallback() {
     loadFont();
     if (this.st) this.st.start();
+    // A fresh visit starts with the choice between the two sanctuaries. Home Assistant can take the page out and put it back in a blink, which isn't one.
+    if (!this.left || Date.now() - this.left > 3000) { this.fresh = true; this.born = Date.now(); if (this.cfg && this.cfg.album) setTimeout(() => this.changed(), 1250); }
     this.touched = Date.now(); if (!navigator.userActivation || navigator.userActivation.hasBeenActive) sound.touched = this.touched;
     this.ticker = setInterval(() => this.idle(), 6500);
     this.fit = () => { const y = this.getBoundingClientRect().top + window.scrollY; this.style.setProperty("--full", `calc(100vh - ${Math.max(0, Math.round(y))}px)`); };
@@ -2142,7 +2525,7 @@ class Page extends HTMLElement {
     this.changed();
   }
   disconnectedCallback() {
-    clearInterval(this.ticker); document.removeEventListener("visibilitychange", this.away); sound.rest();
+    this.left = Date.now(); clearInterval(this.ticker); document.removeEventListener("visibilitychange", this.away); sound.rest();
     if (this.st) this.st.stop();
     [...(this.stack || [])].forEach((d) => d.close());
   }
@@ -2151,12 +2534,13 @@ class Page extends HTMLElement {
     this.root = this.shadowRoot || this.attachShadow({ mode: "open" });
     this.stack = [];
     const n = esc(this.cfg.child);
-    this.root.innerHTML = `<style>${STYLE}${BATTLE_STYLE}${HAVEN_STYLE}${ALBUM_STYLE}</style>
+    const doors = `<button class="sanc" data-a="into:animals" data-k="animals" hidden></button><button class="sanc shore" data-a="into:album" data-k="album" hidden></button>`;
+    this.root.innerHTML = `<style>${STYLE}${STARS_STYLE}${BATTLE_STYLE}${HAVEN_STYLE}${ALBUM_STYLE}${WORLDS_STYLE}</style>
     <div class="w">
       <section class="hero" aria-label="${n}'s stars">${SCENE()}${EDGE}
         <div class="crew"></div><div class="nest"></div><div class="gifts"></div>
         <div class="bubble" role="status"></div>
-        <div class="bank"><button class="count" data-a="count"></button><button class="goal" data-a="goal"></button></div>
+        ${purse("bank")}
         <div class="tools">
           <button class="tool wide" data-a="book" aria-label="My animals">${ic("book")}<span>My animals</span></button>
           <button class="tool mute" data-a="mute" aria-label="Sound on or off"></button>
@@ -2166,9 +2550,9 @@ class Page extends HTMLElement {
       </section>
       <div class="main" data-tab="jobs">
         <button class="goal under" data-a="goal"></button>
-        <div class="play under" hidden><button class="sanc" data-a="haven" hidden></button><button class="bout" data-a="battle" hidden></button><button class="atile" data-a="tile" hidden></button></div>
+        <div class="play under" hidden>${doors}<button class="bout" data-a="battle" hidden></button><button class="atile" data-a="tile" hidden></button></div>
         <div class="tabs" role="tablist"></div>
-        <div class="left"><div class="jobs"></div><div class="zoo"><button class="sanc" data-a="haven" hidden></button><section class="shelf"></section><button class="atile" data-a="tile" hidden></button><button class="bout" data-a="battle" hidden></button></div></div>
+        <div class="left"><div class="jobs"></div><div class="zoo">${doors}<section class="shelf"></section><button class="atile" data-a="tile" hidden></button><button class="bout" data-a="battle" hidden></button></div></div>
         <div class="side"><div class="tix"></div><section class="shop"></section><section class="week"></section></div>
       </div>
     </div><div class="fx"></div>`;
@@ -2180,9 +2564,9 @@ class Page extends HTMLElement {
         const [a, ...rest] = b.dataset.a.split(":"), f = this["do_" + a];
         if (f) f.call(this, rest.join(":"), b, e);
       });
-      this.root.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && e.target.parentNode) e.target.parentNode.classList.add("gone"); }, true);
+      this.root.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && e.target.parentNode) this.noPicture(e.target); }, true);
       this.root.addEventListener("load", (e) => { if (e.target.tagName === "IMG" && e.target.parentNode) e.target.parentNode.classList.add("here"); }, true);
-      this.root.addEventListener("pointerdown", () => { this.touched = sound.touched = Date.now(); sound.ctx(); }, { passive: true });
+      this.root.addEventListener("pointerdown", () => { this.fresh = false; this.touched = sound.touched = Date.now(); sound.ctx(); }, { passive: true });
       // Enter, or Done on a screen keyboard, means "finished typing": on to the button the box belongs to.
       // The short wait is for the wall panel's own keyboard, which holds on to a box it has just typed in.
       this.root.addEventListener("keydown", (e) => {
@@ -2192,6 +2576,10 @@ class Page extends HTMLElement {
       });
     }
   }
+  // A picture that won't come at one size may come at the other. If neither does, the token that is behind it shows.
+  noPicture(i) { const o = i.dataset.other; if (o) { delete i.dataset.other; i.src = o; } else i.parentNode.classList.add("gone"); }
+  // Still waiting for the album's list, or for what has been found of it.
+  get albumComing() { const st = this.st; return !!this.cfg.album && (this.al === undefined || !!(this.al && !st.got.album && st.h.states[st.id.album])); }
   $(q) { return this.root.querySelector(q); }
   put(q, html) { const el = typeof q === "string" ? this.$(q) : q; if (el && el.was !== html) { el.was = html; el.innerHTML = html; } return el; }
 
@@ -2209,8 +2597,10 @@ class Page extends HTMLElement {
     this.classList.toggle("night", st.night);
     const hr = new Date().getHours();
     this.$(".crew").classList.toggle("asleep", st.night && (hr >= 20 || hr < 6));
-    if (!st.ready) return;
-    this.drawCount(); this.drawGoal(); this.drawCrew(); this.drawNest(); this.drawBubble(); this.drawJobs(); this.drawShelf(); this.drawBout(); this.drawTile(); this.drawSanc(); this.drawSide(); this.drawHaven();
+    if (!st.ready || (this.albumComing && Date.now() - this.born < 1200)) return; // an album is only a moment behind, and it decides what is on the page
+    this.drawCrew(); this.drawNest(); this.drawBubble(); this.drawJobs(); this.drawShelf(); this.drawBout(); this.drawTile(); this.drawSanc(); this.drawSide(); this.drawHaven();
+    if (this.fresh && st.two) { this.fresh = false; if (!this.top()) this.openGate(); }
+    this.drawGate(); this.drawCount(); this.drawGoal(); this.drawSwaps(); // the purse last, because it is on all of them
     const n = st.waiting.length, b = this.$(".badge"); b.hidden = !n; b.textContent = n || "";
     this.put(".mute", ic(sound.off ? "mute" : "sound"));
     if (this.vault) this.drawVault();
@@ -2221,19 +2611,6 @@ class Page extends HTMLElement {
     this.unbuilt = true;
   }
 
-  drawCount() {
-    const v = this.hold != null ? this.hold : this.st.stars;
-    this.shown = v;
-    const c = this.$(".count"); c.setAttribute("aria-label", plural(v, "star"));
-    if (!c.firstChild) c.innerHTML = STAR + "<b></b>";
-    c.lastChild.textContent = v;
-  }
-  drawGoal() {
-    const g = this.st.goal, s = this.st.stars - this.st.promised;
-    const html = g ? `<span class="em">${esc(g.icon)}</span><span class="gt"><b>${esc(g.name)}</b><span class="bar"><i style="transform:scaleX(${Math.min(1, Math.max(0, s / g.stars))})"></i></span><small>${s >= g.stars ? "You have enough. Tap to swap!" : plural(g.stars - s, "more star") + " to go"}</small></span>`
-      : `<span class="em">🎯</span><span class="gt"><b>What are you saving for?</b><small>Pick a reward</small></span>`;
-    this.root.querySelectorAll(".goal").forEach((e) => this.put(e, html));
-  }
   // The favourite stands in front. The others take turns behind it, a new line-up each day.
   crew() {
     const st = this.st, lead = st.buddy, rest = st.animals.filter((a) => a !== lead), day = Math.floor(Date.now() / 864e5);
@@ -2247,30 +2624,32 @@ class Page extends HTMLElement {
     const lead = this.st.buddy; this.style.setProperty("--stamp", lead ? coat(BY[lead.id], lead.look)[1] : "#4da257");
   }
   drawNest() {
-    const e = this.st.egg(), r = RARITY[e.next.a.r], fancy = e.next.look || e.next.a.r > 1;
+    if (this.hold != null) return; // stars are on their way
+    const t = this.st.thing("egg"), e = t.egg, r = RARITY[e.next.a.r], fancy = e.next.look || e.next.a.r > 1, hot = t.can && (t.aim || e.n === 1);
     this.put(".nest", `${fancy ? `<span class="hint" style="background:${e.next.look ? "#d98a00" : r.c}">${gems(e.next.a.r)} ${e.next.look ? LOOKS[e.next.look].n.trim() : r.n} egg</span>` : ""}
-      <button data-a="egg" aria-label="${e.ready ? "The egg is ready to hatch" : plural(e.left, "more star") + " until the egg hatches"}"><span class="egg">${eggPic(e.next, e.ready ? 2 : e.part > .66 ? 1 : 0)}</span>${NEST}
-      <span class="left${e.ready ? " hot" : ""}">${e.ready ? "Tap me!" : `${e.left} ${STAR} to go`}</span></button>`);
+      <button data-a="spend:egg" aria-label="An egg, ${plural(t.stars, "star")}"><span class="egg">${t.pic}</span>${NEST}
+      <span class="left${hot ? " hot" : ""}">${hot ? "Tap me!" : t.aim ? `${t.left} ${STAR} to go` : `${t.stars} ${STAR}`}</span></button>`);
     const p = this.st.presents;
     this.put(".gifts", p.length ? `<button class="gift" data-a="present" aria-label="A present for you">${GIFT}${p.length > 1 ? `<span class="more">${p.length}</span>` : ""}</button>` : "");
   }
-  // What the animal at the front says, unless who is another one.
+  // What the animal at the front has to say.
   drawBubble() {
-    const st = this.st, name = this.cfg.child, jobs = st.jobsToday(), left = jobs.filter((j) => !j.log).length, e = st.egg(), hr = new Date().getHours();
+    const st = this.st, name = this.cfg.child, jobs = st.jobsToday(), left = jobs.filter((j) => !j.log).length, g = st.goal, egg = st.thing("egg"), hr = new Date().getHours();
     let t = this.line;
     if (!t) {
       if (st.presents.length) t = "Look, a present for you!";
-      else if (e.ready) t = st.animals.length ? "The egg is wobbling. Tap it!" : "Your first egg is ready. Tap it!";
-      else if (this.al && st.got.album && st.pack(this.al).ready) t = `There's a ${this.al.name} packet to open!`;
-      else if (!st.animals.length) t = `Hello ${name}! Do some jobs to warm up this egg.`;
+      else if (g && g.can && this.hold == null) t = `You have enough for ${g.an}! Tap to swap.`;
+      else if (!st.animals.length) t = egg.can ? "You have enough stars for your first egg. Tap it!" : `Hello ${name}! Jobs give you stars, and ${egg.stars} stars bring your first egg.`;
       else if (jobs.length && !left) t = st.waiting.some((l) => l.state === "wait") ? "All done! Now find a grown-up." : `Every job done today. Well done, ${name}!`;
       else t = `${hr < 12 ? "Good morning" : hr < 17 ? "Hello" : "Good evening"}, ${name}! ${left ? plural(left, "job") + " to go." : ""}`;
     }
     const b = this.$(".bubble"); if (b.textContent !== t) { b.textContent = t; pop(b); }
   }
-  speak(text, ms = 7000, who = this.st.buddy && BY[this.st.buddy.id]) {
-    this.line = text; this.drawBubble(); say(text, who);
-    clearTimeout(this.hush); this.hush = setTimeout(() => { this.line = null; this.changed(); }, ms);
+  // A line about what has just happened, wherever the child is looking.
+  remark(text, ms = 7000) {
+    if (this.hv && this.top() === this.hv.d) return this.note(text); if (this.top()) return this.toast(text);
+    this.line = text; this.drawBubble();
+    clearTimeout(this.lineEnd); this.lineEnd = setTimeout(() => { this.line = null; this.changed(); }, ms);
   }
 
   drawJobs() {
@@ -2285,7 +2664,7 @@ class Page extends HTMLElement {
     }).join("") || `<div class="none">No jobs today. Grown-ups can add some behind the padlock.</div>`));
     const w = this.st.waiting.length || this.st.tickets.length;
     const tab = this.$(".main").dataset.tab;
-    this.put(".tabs", `<button role="tab" data-a="tab:jobs" aria-selected="${tab === "jobs"}">Jobs</button><button role="tab" data-a="tab:rewards" aria-selected="${tab === "rewards"}">Rewards${this.st.tickets.length ? `<i class="dot"></i>` : ""}</button>`);
+    this.put(".tabs", `<button role="tab" data-a="tab:jobs" aria-selected="${tab === "jobs"}">Jobs</button><button role="tab" data-a="tab:rewards" aria-selected="${tab === "rewards"}">Star shop${this.st.tickets.length ? `<i class="dot"></i>` : ""}</button>`);
   }
   jobTile(j) {
     const s = !j.log ? "" : j.log.state === "wait" ? "ask" : "yes";
@@ -2297,13 +2676,8 @@ class Page extends HTMLElement {
     this.put(".shelf", `<header data-a="book">My animals<span>${have.size} of ${ANIMALS.length}</span></header><div>${got.map((a) => `<button data-a="card:${esc(a.uid)}" style="--k:${KINDS[BY[a.id].t].c[1]}" aria-label="${esc(a.name)}">${pic(a.id, a.look)}</button>`).join("")}${more.map((s) => `<button class="no" data-a="book" aria-label="Not hatched yet">${pic(s.id)}</button>`).join("")}</div>`);
   }
   drawSide() {
-    const st = this.st, have = st.stars - st.promised, goal = st.val("goal");
+    const st = this.st;
     this.put(".tix", st.tickets.map((t) => `<button class="tick" data-a="ticket:${esc(t.uid)}"><span class="em">${esc(t.icon)}</span><span>${esc(t.name)}<small>Your ticket. Tap to use it</small></span></button>`).join(""));
-    const list = st.rewards.filter((r) => !r.away).sort((a, b) => a.stars - b.stars);
-    this.put(".shop", `<div class="awn"></div><header>Reward shop</header>${list.length ? `<div class="rews">${list.map((r) => {
-      const asked = st.log.some((l) => l.state === "ask" && l.ref === r.uid), can = !asked && have >= r.stars;
-      return `<button class="rew${can ? " can" : ""}${goal === r.uid ? " aim" : ""}" data-a="reward:${esc(r.uid)}"><span class="em">${esc(r.icon)}</span><span class="rt">${esc(r.name)}${can || asked ? "" : `<span class="bar"><i style="transform:scaleX(${Math.max(0, have / r.stars)})"></i></span>`}<small>${asked ? "Now ask a grown-up" : can ? `${r.stars} ${STAR}` : `${Math.max(0, have)} of ${r.stars} ${STAR}`}</small></span>${can ? `<span class="tag">Swap</span>` : ""}</button>`;
-    }).join("")}</div>` : `<div class="none">The shop is empty. Grown-ups can fill it behind the padlock.</div>`}`);
     const w = st.week(), top = Math.max(6, ...w.map((d) => d.n)), sum = w.reduce((n, d) => n + d.n, 0);
     this.put(".week", `<h3>My week<span>${sum} ${STAR}</span></h3><div class="days">${w.map((d) => `<div class="${d.today ? "t" : ""}"><b>${d.n || ""}</b><i style="height:${Math.round(d.n / top * 46) + 4}px"></i>${d.today ? "Today" : d.day}</div>`).join("")}</div>`);
   }
@@ -2330,16 +2704,18 @@ class Page extends HTMLElement {
     return d;
   }
   top() { return this.stack.filter((d) => d.open).pop(); } // a dialog leaves the stack a moment after it closes
-  do_close() { const d = this.top(); if (d) { talk.stop(); d.close(); } }
+  do_close() { const d = this.top(); if (d) d.close(); }
 
+  // The counter that stars fly to: the one on the view that is open.
+  purse() { for (const d of [...this.stack].reverse()) { const e = d.open && d.querySelector(".count .st"); if (e) return e; } return this.$(".count .st"); }
   // Stars fly to the counter, which counts up as they land.
   async payout(from, n) {
     const start = this.hold != null ? this.hold : this.shown || 0;
     this.hold = start;
-    const el = this.$(".count .st");
+    const el = this.purse();
     await flyStars(this.layer(), from || spot(this.$(".main")), spot(el), n, (i, k) => {
       this.hold = start + Math.round(n * (i + 1) / k); this.drawCount(); hop(el, 7);
-      if (i + 1 >= k) { this.hold = null; this.changed(); wobble(this.$(".nest .egg"), 5); }
+      if (i + 1 >= k) { this.hold = null; this.changed(); }
     });
   }
   party(big) {
@@ -2373,7 +2749,6 @@ class Page extends HTMLElement {
     const n = list.reduce((s, l) => s + l.stars, 0);
     sound.tada(); this.party();
     this.toast(list.length > 1 ? `${list.length} jobs got a yes! ${n} stars` : `Yes! ${list[0].name}: ${plural(n, "star")}`);
-    say("Well done!");
     this.payout(this.jobSpot(list[0].ref), n).then(() => this.wholeDay());
   }
   won(l) {
@@ -2384,35 +2759,30 @@ class Page extends HTMLElement {
     const j = this.st.jobsToday(), t = isoDay();
     if (!j.length || !j.every((x) => x.log && x.log.state === "done") || memo.get("day/" + this.cfg.prefix) === t) return;
     memo.set("day/" + this.cfg.prefix, t);
-    setTimeout(() => { sound.rare(); this.party(true); this.speak(`You did every single job today. Well done, ${this.cfg.child}!`, 9000); }, 700);
+    setTimeout(() => { sound.rare(); this.party(true); this.remark(`You did every single job today. Well done, ${this.cfg.child}!`, 9000); }, 700);
   }
   idle() {
     this.changed(); // moves on to the new day after midnight, and to the evening group
     if (this.top() && !this.vault && Date.now() - this.touched > 3e5) return [...this.stack].forEach((d) => d.close()); // left open and forgotten
-    if (this.hv && this.hv.view === "land" && this.top() === this.hv.d && !document.hidden && Date.now() - this.touched < 12e4) { const l = this.hv.el.querySelectorAll(".pet:not(.zzz) .an"); if (l.length) hop(l[Math.floor(Math.random() * l.length)], 9); }
+    if (this.hold != null && !this.top()) { if (this.stuck) this.hold = null; this.stuck = !this.stuck; } else this.stuck = false; // a count that never landed
+    // Now and then somebody in the land hops, and sometimes it calls out, not very loud.
+    if (this.hv && this.hv.view === "land" && this.top() === this.hv.d && !document.hidden && Date.now() - this.touched < 12e4) { const l = this.hv.el.querySelectorAll(".pet:not(.zzz)"), e = l[Math.floor(Math.random() * l.length)], a = e && this.hv.side.list.find((x) => "pet:" + x.uid === e.dataset.a); if (a) { hop(e.querySelector(".an"), 9); if (Math.random() < .4) cry(a, 1, .4); } }
     if (document.hidden || this.top() || Date.now() - this.touched > 12e4 || this.$(".crew.asleep")) return;
-    const all = [...this.root.querySelectorAll(".crew .an")], e = this.st.egg();
-    if (e.ready && Math.random() < .6) return wobble(this.$(".nest .egg"));
+    const all = [...this.root.querySelectorAll(".crew .an")], hot = this.$(".nest .hot");
+    if (hot && Math.random() < .6) return wobble(this.$(".nest .egg"));
     if (all.length) hop(all[Math.floor(Math.random() * all.length)], 10);
   }
 
   // ---------- taps ----------
-  do_count(_, el) { sound.star(2); hop(el.querySelector(".st"), 12); this.speak(`You have ${plural(this.st.stars, "star")} to spend.`); }
   do_mute() { sound.off = !sound.off; memo.set("mute", sound.off ? "1" : "0"); if (sound.off) sound.rest(); else sound.star(3); this.draw(); }
   do_home() { go(this.cfg.home); }
   do_tab(t) { this.$(".main").dataset.tab = t; sound.tap(); this.drawJobs(); }
-  do_goal() {
-    const g = this.st.goal; sound.tap();
-    if (g) return this.openReward(g);
-    this.$(".main").dataset.tab = "rewards"; this.drawJobs();
-    this.$(".shop").scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "nearest" }); this.speak("Tap a reward to start saving for it.");
-  }
   do_hello(uid, el) {
     const a = this.st.animals.find((x) => x.uid === uid); if (!a) return;
     const s = BY[a.id], i = this.chat = (this.chat || 0) + 1;
     el.classList.add("awake"); setTimeout(() => el.classList.remove("awake"), 5000);
-    sound.voice(s); hop(el.querySelector(".an"), 30);
-    this.speak([`I'm ${a.name}! ${s.f}`, `What's ${a.name} best at? ${s.good}`, `${a.name} says hello, ${this.cfg.child}!`][(i - 1) % 3], 7000, s);
+    cry(a); hop(el.querySelector(".an"), 30);
+    this.remark([`I'm ${a.name}! ${s.f}`, `What's ${a.name} best at? ${s.good}`, `${a.name} says hello, ${this.cfg.child}!`][(i - 1) % 3]);
   }
   do_erupt() {
     const v = this.$(".volcano"), L = this.layer(), r = v.getBoundingClientRect(), o = L.getBoundingClientRect(); sound.rumble();
@@ -2425,10 +2795,6 @@ class Page extends HTMLElement {
       d.animate([{ transform: "scale(.3)" }, { transform: `translate(${dx * .6}px,${-up}px)`, offset: .4, easing: "ease-in" }, { transform: `translate(${dx}px,${150 + Math.random() * 60}px)`, opacity: 0 }], { duration: 900 + Math.random() * 500, delay: i * 35, easing: "ease-out", fill: "backwards" }).onfinish = () => d.remove();
     }
   }
-  do_egg(_, el) {
-    const e = this.st.egg(); if (e.ready) return this.openHatch();
-    sound.tap(); wobble(el.querySelector(".egg"), 9); this.speak(`${plural(e.left, "more star")} and I'll hatch!`, 7000, { v: 2 });
-  }
   async do_job(uid, el) {
     const j = this.st.jobsToday().find((x) => x.uid === uid); if (!j || this.busy[uid]) return;
     if (j.log && j.log.state === "wait") { sound.tap(); return this.openWaiting(j.log); }
@@ -2436,12 +2802,12 @@ class Page extends HTMLElement {
     this.busy[uid] = true;
     sound.stamp();
     const from = spot(el.querySelector(".pay")), start = this.hold;
-    this.hold = this.hold != null ? this.hold : this.st.stars;
+    this.hold = this.hold != null ? this.hold : this.st.spare;
     const r = await this.st.ask("claim", { id: uid });
     delete this.busy[uid];
     if (!r.ok) { this.hold = start; this.draw(); sound.no(); shake(this.$(`.job[data-a="job:${CSS.escape(uid)}"]`)); return this.toast(r.message); }
-    if (r.state === "wait") { this.hold = start; this.draw(); this.toast("Great! Now ask a grown-up.", r.key); return say("Great! Now ask a grown-up."); }
-    this.toast(["Well done!", "Star work!", "You did it!", "Brilliant!"][Math.floor(Math.random() * 4)], r.key); say("Well done!");
+    if (r.state === "wait") { this.hold = start; this.draw(); return this.toast("Great! Now ask a grown-up.", r.key); }
+    this.toast(["Well done!", "Star work!", "You did it!", "Brilliant!"][Math.floor(Math.random() * 4)], r.key);
     const lead = this.$(".crew .p0 .an"); if (lead) hop(lead, 30);
     await this.payout(from, j.stars); this.wholeDay();
   }
@@ -2450,11 +2816,112 @@ class Page extends HTMLElement {
     const l = this.st.log.find((x) => x.key === key); if (l) this.mine.add(l.uid);
     const r = await this.st.ask("fix", { id: key }); sound.tap(); this.toast(r.ok ? "Taken back" : r.message);
   }
-  do_reward(uid) { const r = this.st.rewards.find((x) => x.uid === uid); if (!r) return; sound.tap(); const l = this.st.log.find((x) => x.state === "ask" && x.ref === uid); if (l) this.openWaiting(l); else this.openReward(r); }
   do_ticket(uid) { const l = this.st.log.find((x) => x.uid === uid); if (l) { sound.tap(); this.openTicket(l); } }
   do_present() { const l = this.st.presents[0]; if (l) this.openPresent(l); }
   do_book() { sound.tap(); this.openBook(); }
 }
+
+// ---------- where the stars go ----------
+// A star is used once, so it is always the child who says what it goes to. One count and one thing that is being saved for
+// are on every view: together they are the purse. The star shop has everything that stars can be swapped for side by side,
+// an egg, a pack for the album and the rewards. A swap shows its price as rows of stars and asks first. Then the stars can
+// be seen to go, and only after that does the egg crack or the pack tear.
+const purse = (cls = "") => `<div class="purse ${cls}"><button class="count" data-a="count"></button><button class="goal" data-a="goal"></button></div>`;
+// The price as places for stars, ten in a row: gold for each one the child has. A very long one is a bar.
+const chart = (n, have) => {
+  const label = `role="img" aria-label="${Math.min(have, n)} of ${plural(n, "star")}"`; if (n > 100) return `<div class="bar long" ${label}><i style="transform:scaleX(${Math.min(1, have / n).toFixed(3)})"></i></div>`;
+  return `<div class="chart${n > 60 ? " tiny" : n > 20 ? " many" : ""}" style="--n:${Math.min(n, n > 60 ? 20 : 10)}" ${label}>${Array.from({ length: n }, (_, i) => `<i${i < have ? ` class="on"` : ""}>${STAR}</i>`).join("")}</div>`;
+};
+
+Object.assign(Page.prototype, {
+  // ---------- the purse ----------
+  drawCount() {
+    const v = this.hold != null ? this.hold : this.st.spare; this.shown = v;
+    this.root.querySelectorAll(".count").forEach((c) => { if (c.dataset.a) c.setAttribute("aria-label", `${plural(v, "star")}. Where shall they go?`); if (!c.firstChild) c.innerHTML = STAR + "<b></b>"; c.lastChild.textContent = v; });
+  },
+  drawGoal() {
+    if (this.hold != null) return; // stars are on their way
+    const g = this.st.goal, hot = !!(g && g.can), was = this.near; this.near = g && { key: g.key, can: g.can };
+    const html = g ? `<span class="gp">${g.pic}</span><span class="gt"><b>${esc(g.name)}</b>${hot || g.asked ? "" : `<span class="bar"><i style="transform:scaleX(${g.part.toFixed(3)})"></i></span>`}<small>${g.asked ? "Now ask a grown-up" : hot ? `<span class="lg">You have enough! Tap to swap</span><span class="sm">Swap!</span>` : `${g.left} ${STAR} to go`}</small></span>`
+      : `<span class="gp">${ic("flag")}</span><span class="gt"><b>What are you saving for?</b><small><span class="lg">Tap to choose</span><span class="sm">Choose!</span></small></span>`;
+    this.root.querySelectorAll(".goal").forEach((e) => { e.classList.toggle("hot", hot); e.setAttribute("aria-label", g ? `Saving for ${g.an}. ${hot ? "You have enough" : `${plural(g.left, "more star")} to go`}` : "Choose what to save for"); this.put(e, html); });
+    if (g && hot && was && was.key === g.key && !was.can) setTimeout(() => this.reached(g.key), 500);
+  },
+  // There are enough stars for the thing that was being saved for.
+  reached(key) {
+    const g = this.st.goal; if (!g || g.key !== key || !g.can || this.vault) return;
+    sound.tada(); this.party(); this.root.querySelectorAll(".goal").forEach((e) => wobble(e, 4)); this.remark(`You have enough for ${g.an}! Tap to swap.`, 9000);
+  },
+  do_count(_, el) { sound.star(2); hop(el.querySelector(".st"), 12); this.openShop(); },
+  do_goal() { const g = this.st.goal; sound.tap(); if (g) this.openThing(g.key); else this.openShop(); },
+  do_shop() { sound.tap(); const d = this.top(); if (d && d.matches(".swapd")) d.close(); this.openShop(); }, // "something else" puts the first thing away
+  do_spend(key) { sound.tap(); this.openThing(key); },
+
+  // ---------- the star shop ----------
+  // One thing in it. Only the one that is being saved for shows how far along it is, because the stars can only go to one.
+  forStars(t, big) {
+    const line = t.asked ? "Now ask a grown-up" : t.aim && !t.can ? `${this.st.spare} of ${t.stars} ${STAR}` : `${t.stars} ${STAR}`;
+    return `<button class="rew${big ? " tall" : ""}${t.can ? " can" : ""}${t.aim ? " aim" : ""}" data-a="spend:${esc(t.key)}" aria-label="${esc(t.name)}, ${plural(t.stars, "star")}${t.aim ? ". You are saving up for this" : ""}"><span class="rp">${t.pic}</span><span class="rt"><b>${esc(t.name)}</b>${t.aim && !t.can && !t.asked ? `<span class="bar"><i style="transform:scaleX(${t.part.toFixed(3)})"></i></span>` : ""}<small>${line}</small></span>${t.can ? `<span class="tag">Swap</span>` : ""}${t.aim ? `<span class="fl">${ic("flag")}<span>Saving up</span></span>` : ""}</button>`;
+  },
+  // The one on the page.
+  drawSwaps() {
+    if (this.hold != null) return; const all = this.st.things;
+    this.put(".shop", `<div class="awn"></div><header>Star shop<small>Each star can be used once. You choose!</small></header><div class="rews">${all.map((t) => this.forStars(t)).join("")}</div>${all.some((t) => t.kind === "reward") ? "" : `<div class="none">Grown-ups can add rewards behind the padlock.</div>`}`);
+    this.drawShop();
+  },
+  // The same over any view, when the count of stars is tapped.
+  openShop() {
+    if (this.shop) return; const d = this.shop = this.dialog("", "sheet stars", () => { if (this.shop === d) this.shop = null; }); this.drawShop();
+  },
+  drawShop() {
+    if (!this.shop) return; const all = this.st.things, big = all.filter((t) => t.kind !== "reward"), more = all.filter((t) => t.kind === "reward");
+    this.put(this.shop.querySelector(".body"), `<div class="vault choose">${closeX}<header><span class="count"></span><h2>Where shall your stars go?</h2></header><p>Each star can be used once. You choose!</p><div class="bigs">${big.map((t) => this.forStars(t, true)).join("")}</div>${more.length ? `<div class="rews">${more.map((t) => this.forStars(t)).join("")}</div>` : ""}</div>`);
+    this.drawCount();
+  },
+
+  // ---------- a swap ----------
+  openThing(key) {
+    const st = this.st, t = st.thing(key); if (!t || this.busy.swap) return;
+    for (const d of [this.shop, this.bookOf]) if (d) d.close();
+    if (t.asked) return this.openWaiting(t.asked);
+    const have = st.spare, g = st.goal, short = g && g.key !== key && !g.asked ? g.stars - (have - t.stars) : 0;
+    const inside = { egg: "A new animal is inside. Who will it be?", pack: t.pack && (t.pack.cards.length > 1 ? `${["", "", "Two", "Three", "Four", "Five"][t.pack.cards.length]} new ones are inside. Who will they be?` : "A new one is inside. Who will it be?"), reward: t.reward && t.reward.check ? "A grown-up says yes to this one too." : "" }[t.kind];
+    this.dialog(`<div class="dlg swap">${closeX}<div class="tp ${t.kind}">${t.pic}</div><h2>${esc(t.name)}</h2>${inside ? `<p>${inside}</p>` : ""}${chart(t.stars, have)}
+      ${t.can ? `<div class="sums"><span class="now">${have}</span>${STAR}${ic("back", "to")}<span>${have - t.stars}</span>${STAR}</div>${short > 0 ? `<p class="then">You're saving for ${esc(g.an)}. It would then need ${plural(short, "more star")}.</p>` : ""}
+      <div class="btns two"><button class="btn" data-a="close">Not now</button><button class="btn go" data-a="swap:${esc(key)}">Yes, swap ${t.stars} ${STAR}</button></div>`
+      : `<div class="sums">${plural(t.left, "more star")} to go!</div><div class="btns">${t.aim ? "" : `<button class="btn go" data-a="aim:${esc(key)}">${ic("flag")}Save up for this</button>`}<button class="btn${t.aim ? " go" : ""}" data-a="shop">${t.aim ? "Save for something else" : "Choose something else"}</button></div>`}</div>`, "swapd");
+  },
+  async do_aim(key) {
+    const t = this.st.thing(key); this.do_close(); if (!t) return; sound.star(3);
+    await this.st.text("goal", key); this.root.querySelectorAll(".goal").forEach((e) => wobble(e, 3)); this.remark(`You're saving up for ${t.an} now.`);
+  },
+  // The house takes the stars and writes down what they went to in one go. If it says no, the stars stay.
+  async do_swap(key, el) {
+    const st = this.st, t = st.thing(key), d = this.top(); if (!t || !t.can || this.busy.swap) return;
+    this.busy.swap = true; d.querySelectorAll("button").forEach((b) => { b.disabled = true; }); const have = this.hold = st.spare, list = { egg: "animals", pack: "album" }[t.kind]; if (list) st.hush(list);
+    const e = t.egg, p = t.pack, ask = t.kind === "egg" ? ["hatch", { note: e.next.a.names[0], animal: { species: e.next.a.id, look: e.next.look, n: e.n } }]
+      : t.kind === "pack" ? ["packet", { note: p.cards.map((c) => c.n).join(", "), animal: { cards: p.cards.map((c, i) => ({ no: c.no, n: p.n + i, name: c.n })) } }] : ["redeem", { id: key }];
+    const [r] = await Promise.all([st.ask(...ask), this.pay(d, t)]);
+    if (r.ok) for (let i = 0; i < 30 && st.spare > have - t.stars; i++) await wait(80); // until the house's own count has come
+    this.hold = null; this.busy.swap = false;
+    if (!r.ok || !this.isConnected) { st.tell(); if (d.open) d.close(); this.changed(); if (r.ok) return; sound.no(); return this.toast(r.gone ? "Somebody was quicker!" : r.message); }
+    if (t.kind === "egg") this.openHatch(e); else if (t.kind === "pack") this.openPacket(p);
+    if (d.open) d.close(); this.changed();
+    if (list) return;
+    if (r.state === "ask") { sound.star(3); return this.toast("Now ask a grown-up to say yes"); }
+    sound.tada(); this.openTicket({ key: r.key, name: t.name, icon: t.reward.icon, stars: t.stars }, true);
+  },
+  // The stars leave their places a few at a time and go into the picture, while the count goes down.
+  async pay(d, t) {
+    const have = this.hold, n = t.stars, on = [...d.querySelectorAll(".chart .on")].reverse(), into = d.querySelector(".tp"), now = d.querySelector(".now"), L = this.layer(), k = calm() ? 1 : Math.min(14, n);
+    await Promise.all(Array.from({ length: k }, async (_, i) => {
+      await wait(i * 95); const some = on.slice(Math.floor(i * on.length / k), Math.floor((i + 1) * on.length / k)), from = spot(some[some.length >> 1] || d.querySelector(".bar.long"));
+      some.forEach((x) => { x.className = ""; }); await flyOne(L, from, into, STAR, 640); sound.star(i % 6); if (into.firstElementChild) hop(into.firstElementChild, 6);
+      this.hold = Math.min(this.hold, have - Math.round(n * (i + 1) / k)); this.drawCount(); if (now) now.textContent = this.hold;
+    }));
+    await wait(260);
+  },
+});
 
 // ---------- the things that pop up ----------
 const closeX = `<button class="x" data-a="close" aria-label="Close">${ic("x")}</button>`;
@@ -2525,23 +2992,7 @@ Object.assign(Page.prototype, {
     this.mine.add(uid); const d = this.top(); const r = await this.st.ask("fix", { id: uid }); if (d && d.open) d.close(); this.toast(r.ok ? "OK, taken back" : r.message);
   },
 
-  // ---------- rewards ----------
-  openReward(r) {
-    const have = this.st.stars - this.st.promised, can = have >= r.stars, aim = this.st.val("goal") === r.uid;
-    this.dialog(`<div class="dlg">${closeX}<div class="disc em">${esc(r.icon)}</div><h2>${esc(r.name)}</h2><div class="cost">${r.stars} ${STAR}</div>
-      <p>${can ? `You have ${have}. Would you like to swap ${r.stars === 1 ? "one" : "them"}?` : `You have ${have}. ${plural(r.stars - have, "more star")} to go!`}</p>
-      <div class="btns">${can ? `<button class="btn go" data-a="redeem:${esc(r.uid)}">Swap ${r.stars} ${STAR}</button>` : ""}<button class="btn${can || aim ? "" : " go"}" data-a="aim:${esc(aim ? "" : r.uid)}">${aim ? "Stop saving for this" : "Save up for this"}</button></div></div>`);
-  },
-  async do_aim(uid) { this.do_close(); sound.star(uid ? 3 : 0); await this.st.text("goal", uid); this.toast(uid ? "You're saving up for that now" : "OK"); },
-  async do_redeem(uid, el) {
-    const r = this.st.rewards.find((x) => x.uid === uid); if (!r || this.busy[uid]) return;
-    this.busy[uid] = true; el.disabled = true;
-    const a = await this.st.ask("redeem", { id: uid });
-    delete this.busy[uid]; this.do_close();
-    if (!a.ok) { sound.no(); return this.toast(a.message); }
-    if (a.state === "ask") { sound.star(3); this.toast("Now ask a grown-up to say yes"); return say("Now ask a grown-up to say yes."); }
-    sound.tada(); this.openTicket({ key: a.key, name: r.name, icon: r.icon, stars: r.stars }, true);
-  },
+  // ---------- a ticket for a reward ----------
   ticketHtml: (l) => `<div class="bigtick"><small>One ticket for</small><span class="em">${esc(l.icon)}</span>${esc(l.name)}</div>`,
   openTicket(l, fresh) {
     const d = this.dialog(`<div class="dlg">${closeX}<h2>${fresh ? "You got it!" : "Your ticket"}</h2><div class="tear">${this.ticketHtml(l)}</div><p>When it's time, show this to a grown-up and tear it.</p>
@@ -2562,7 +3013,7 @@ Object.assign(Page.prototype, {
       a.animate([{ transform: "none" }, { transform: "translate(-26px,0) rotate(-6deg)", offset: .35 }, { transform: "translate(-120px,240px) rotate(-26deg)", opacity: 0 }], o);
       await b.animate([{ transform: "none" }, { transform: "translate(26px,0) rotate(6deg)", offset: .35 }, { transform: "translate(120px,240px) rotate(26deg)", opacity: 0 }], o).finished;
     }
-    this.busy.tear = false; sound.tada(); if (d.open) d.close(); this.party(); this.toast("Enjoy it!"); say("Enjoy it!");
+    this.busy.tear = false; sound.tada(); if (d.open) d.close(); this.party(); this.toast("Enjoy it!");
   },
 
   // ---------- a present ----------
@@ -2574,7 +3025,7 @@ Object.assign(Page.prototype, {
   async do_unwrap(uid, el) {
     if (this.busy[uid]) return; this.busy[uid] = true;
     const l = this.st.log.find((x) => x.uid === uid), d = this.top();
-    this.hold = this.hold != null ? this.hold : this.st.stars;
+    this.hold = this.hold != null ? this.hold : this.st.spare;
     const r = await this.st.ask("open", { id: uid }); delete this.busy[uid];
     if (!r.ok || !l) { this.hold = null; d.close(); return this.toast(r.message || "Already opened"); }
     sound.rare();
@@ -2582,17 +3033,16 @@ Object.assign(Page.prototype, {
     this.party(true);
     await wait(420); if (!d.open) { this.hold = null; return this.draw(); }
     d.querySelector(".body").innerHTML = `<div class="dlg" style="background:var(--card);color:var(--ink);border-radius:30px"><div class="cost" style="font-size:48px">+${l.stars} ${STAR}</div><h2>${esc(l.name)}</h2>${l.by ? `<p>From ${esc(l.by)}</p>` : ""}<div class="btns"><button class="btn go" data-a="thanks:${l.stars}">Thank you!</button></div></div>`;
-    pop(d.querySelector(".dlg")); say(`${plural(l.stars, "star")}! ${l.name}`);
+    pop(d.querySelector(".dlg"));
     d.addEventListener("close", () => { if (this.hold != null) this.payout(null, l.stars); }, { once: true });
   },
   do_thanks() { this.do_close(); },
 
   // ---------- an egg hatches ----------
-  openHatch() {
-    const e = this.st.egg(); if (!e.ready || this.egging) return;
-    this.egging = { ...e, taps: 0 };
-    sound.star(1);
-    this.dialog(`<div class="hatch"><div class="say">Tap the egg!</div><button class="eggbox" data-a="crack" aria-label="Tap the egg">${eggPic(e.next, 0)}</button></div>`, "clear", () => { this.egging = null; });
+  // The stars have been used and whoever is inside has been written down, so it is only a matter of tapping it open.
+  openHatch(e) {
+    this.egging = { ...e, taps: 0 }; sound.star(1); sound.ahead(e.next.a.id);
+    this.dialog(`<div class="hatch"><div class="say">Tap the egg!</div><button class="eggbox" data-a="crack" aria-label="Tap the egg">${eggPic(e.next, 0)}</button></div>`, "clear", () => { this.egging = null; this.st.tell(); });
     wobble(this.top().querySelector(".eggbox"));
   },
   async do_crack(_, el) {
@@ -2601,10 +3051,9 @@ Object.assign(Page.prototype, {
     const L = this.layer(), r = el.getBoundingClientRect(), o = L.getBoundingClientRect(); burst(L, r.left + r.width / 2 - o.left, r.top + r.height * .45 - o.top, 5 + g.taps * 3, .45);
     if (g.taps < 3) return;
     const d = this.top(), s = g.next.a, kid = { id: s.id, look: g.next.look, n: g.n, name: s.names[0] };
-    const [res] = await Promise.all([this.st.ask("hatch", { note: kid.name, animal: { species: s.id, look: g.next.look, n: g.n } }), wait(560)]);
-    if (!res.ok) { d.close(); return this.toast(res.gone ? "Somebody hatched it already!" : res.message); }
+    await wait(560); if (!d.open) return;
     g.kid = kid; const k = KINDS[s.t], top = g.next.look || s.r > 2;
-    (top ? sound.rare : sound.tada).call(sound); setTimeout(() => sound.voice(s), top ? 900 : 550);
+    (top ? sound.rare : sound.tada).call(sound); setTimeout(() => cry(kid), top ? 900 : 550);
     d.querySelector(".hatch").innerHTML = `<div class="say">${g.next.look ? `A ${LOOKS[g.next.look].n.trim().toLowerCase()} one!` : s.r > 2 ? `Wow, ${s.r === 4 ? "a legendary" : "a rare"} animal!` : "It's hatching!"}</div>
       <div class="side-by"><div class="flip"><div class="back" style="--k:${k.c[0]};--k2:${k.c[1]}"><div>${kindIcon(s.t)}</div></div></div><div class="tray" style="visibility:hidden"></div></div>`;
     const f = d.querySelector(".flip"), back = f.firstChild;
@@ -2612,7 +3061,6 @@ Object.assign(Page.prototype, {
     if (!calm()) { await back.animate([{ transform: "scale(.2) rotate(-14deg)", opacity: 0 }, { transform: "scale(1.04)", opacity: 1, offset: .7 }, { transform: "none" }], { duration: 480, easing: "ease-out" }).finished; await wait(260); await back.animate([{ transform: "rotateY(0)" }, { transform: "rotateY(90deg)" }], { duration: 210, easing: "ease-in" }).finished; }
     f.innerHTML = animalCard(kid);
     if (!calm()) f.firstElementChild.animate([{ transform: "rotateY(-90deg)" }, { transform: "rotateY(0)" }], { duration: 260, easing: "ease-out" });
-    say(`It's a ${animalName(s, g.next.look)}! What shall we call it?`);
     this.nameTray(kid, d.querySelector(".tray"));
   },
   nameTray(kid, tray) {
@@ -2633,7 +3081,10 @@ Object.assign(Page.prototype, {
     for (let i = 0; i < 20 && !this.st.animals.some((a) => a.n === k.n); i++) await wait(150);
     const a = this.st.animals.find((x) => x.n === k.n); if (!a) return;
     if (a.name !== k.name) await this.st.save("animals", { item: a.uid, rename: k.name });
-    sound.voice(BY[k.id]); this.speak(`Hello, I'm ${k.name}! ${BY[k.id].f}`, 9000, BY[k.id]);
+    // Into the land where it is going to live, if a door or the other land is open. Otherwise it joins the others at the top of the page.
+    if (this.st.two && (this.gate || (this.hv && this.hv.side.cardy))) this.do_into("animals");
+    if (this.hv && this.hv.view === "land") { this.arrive([a.uid]); this.hv.visit++; this.note(`Hello, I'm ${k.name}! ${BY[k.id].f}`); return void setTimeout(() => cry(a), 500); }
+    cry(a); this.remark(`Hello, I'm ${k.name}! ${BY[k.id].f}`, 9000);
     const el = this.$(`.crew [data-a="hello:${CSS.escape(a.uid)}"] .an`); if (el) hop(el, 34);
   },
 
@@ -2657,13 +3108,13 @@ Object.assign(Page.prototype, {
   do_card(uid) {
     const a = this.st.animals.find((x) => x.uid === uid); if (!a) return;
     const lead = this.st.buddy === a, play = this.cfg.battles !== false && this.st.battles.left;
-    sound.voice(BY[a.id]);
-    const d = this.dialog(`<div class="side-by"><div class="flip">${animalCard(a)}</div><div class="tray duo"><button class="btn go" data-a="chat:${esc(uid)}">${ic("sound")}Tell me about you</button>${this.cfg.sanctuary === false ? "" : `<button class="btn" data-a="care:${esc(uid)}">Look after me</button>`}${play ? `<button class="btn" data-a="fight:${esc(uid)}">Go and battle</button>` : ""}${lead ? "" : `<button class="btn" data-a="front:${esc(uid)}">Stand in front</button>`}<button class="btn" data-a="rename:${esc(uid)}">${ic("pen")}Change its name</button><button class="btn" data-a="close">Back</button></div></div>`, "clear");
+    cry(a);
+    const d = this.dialog(`<div class="side-by"><div class="flip">${animalCard(a)}</div><div class="tray duo"><button class="btn go" data-a="chat:${esc(uid)}">${ic("sound")}Make a noise!</button>${this.cfg.sanctuary === false ? "" : `<button class="btn" data-a="care:${esc(uid)}">Look after me</button>`}${play ? `<button class="btn" data-a="fight:${esc(uid)}">Go and battle</button>` : ""}${lead ? "" : `<button class="btn" data-a="front:${esc(uid)}">Stand in front</button>`}<button class="btn" data-a="rename:${esc(uid)}">${ic("pen")}Change its name</button><button class="btn" data-a="close">Back</button></div></div>`, "clear");
     if (!calm()) d.querySelector(".acard").animate([{ transform: "rotateY(-80deg)" }, { transform: "none" }], { duration: 260, easing: "ease-out" });
   },
   do_chat(uid) {
-    const a = this.st.animals.find((x) => x.uid === uid), s = a && BY[a.id]; if (!a) return;
-    sound.voice(s); hop(this.top().querySelector(".win .an"), 22); this.toast(s.f); say(`I'm ${a.name}. ${s.f}`, s);
+    const a = this.st.animals.find((x) => x.uid === uid); if (!a) return;
+    cry(a); hop(this.top().querySelector(".win .an"), 22); this.toast(BY[a.id].f);
   },
   async do_front(uid) { sound.star(3); this.do_close(); await this.st.text("buddy", uid); this.toast("Off to the front!"); setTimeout(() => this.redrawBook(), 200); },
   do_rename(uid) {
@@ -2691,7 +3142,6 @@ const rosette = (n) => {
   const [a, b, c] = n >= 15 ? ["#ffc93a", "#d18a00", "#fff4cf"] : n >= 5 ? ["#b6c4d1", "#8194a6", "#f5f8fb"] : ["#5b8df0", "#3a61c0", "#e6eeff"];
   return `<svg class="rz" viewBox="0 0 100 126" role="img" aria-label="${plural(n, "win")}"><path d="M36 70L20 122l16-8 11 11 12-44z" fill="${b}"/><path d="M64 70l16 52-16-8-11 11-12-44z" fill="${a}"/><path d="${FRILL}" fill="${a}"/><circle cx="50" cy="46" r="33" fill="${b}"/><circle cx="50" cy="46" r="29" fill="${c}"/><text x="50" y="${n > 99 ? 54 : 57}" text-anchor="middle" font-size="${n > 99 ? 23 : 32}" font-weight="700" fill="#21382f">${n}</text></svg>`;
 };
-const an = (n) => (/^[AEIOU]/i.test(n) ? "an " : "a ") + n;
 
 // The plays that go with each move: when, how far towards the other one, how high, its shape,
 // and how solid it is. hit is when the winner lands.
@@ -2708,100 +3158,104 @@ const PLAYS = [
 const BUMP = [[0, 0, 0], [.18, -.06, 0, "scale(1.08,.9)"], [.42, .36, 0], [.52, .22, .08], [1, 0, 0]];
 
 Object.assign(Page.prototype, {
-  // The way in: the animal at the front, and the shadow of whoever has come to visit.
+  // Which world battles start in: the one that was visited last, if it has anybody to send.
+  teamNow(key = memo.get("world")) { const l = this.st.teams; return l.find((s) => s.key === key) || l[0]; },
+  guestOf(side) { const g = this.guests = this.guests || {}; return g[side.key] || (g[side.key] = this.visitor(side)); },
+  // The way in: the one at the front, and the shadow of whoever has come to visit. A card is never shown as a shadow.
   drawBout() {
-    const st = this.st, lead = st.buddy, on = lead && this.cfg.battles !== false, n = st.battles.left;
-    if (on && !this.guest) this.guest = this.visitor();
-    const html = on ? `<span class="b0">${pic(lead.id, lead.look, { hat: st.hat })}</span><span class="bw"><b>Battle!</b>${n ? `<span class="pips">${"<i></i>".repeat(Math.min(n, 6))}</span>` : "<small>Do a job to play</small>"}</span><span class="b1">${pic(this.guest.id, 0)}</span>` : "";
+    const st = this.st, side = this.teamNow(), on = !!side, n = st.battles.left, lead = on && (side.cardy ? side.list[side.list.length - 1] : st.buddy);
+    const html = on ? `<span class="b0">${faceOf(lead, { hat: st.hat })}</span><span class="bw"><b>Battle!</b>${n ? `<span class="pips">${"<i></i>".repeat(Math.min(n, 6))}</span>` : "<small>Do a job to play</small>"}</span><span class="b1${side.cardy ? " who" : ""}">${side.cardy ? "?" : faceOf(this.guestOf(side))}</span>` : "";
     const more = this.goes != null && n > this.goes; this.goes = n;
     this.root.querySelectorAll(".bout").forEach((e) => { e.hidden = !on; if (more) setTimeout(() => wobble(e, 3), 900); e.classList.toggle("rest", !n); e.setAttribute("aria-label", n ? `Battle, ${n} left today` : "Battle. Do a job to play"); this.put(e, html); });
   },
-  levelNow() {
-    const set = int(this.cfg.battle_level), w = this.st.medals.wins;
+  levelNow(side) {
+    const set = int(this.cfg.battle_level), w = side.medals.wins;
     return LEVELS[set ? Math.min(LEVELS.length, Math.max(1, set)) - 1 : LEVELS.filter((l) => w >= l.wins).length - 1];
   },
-  // Somebody about as good as the child's best animal, not seen lately, and more often of a kind that still has a medal to win.
-  visitor() {
-    const st = this.st, md = st.medals, best = Math.max(...st.animals.map((a) => total(BY[a.id]))), seen = memo.get("visitors").split(" "), reach = this.levelNow().reach;
-    let list = ANIMALS.filter((a) => !seen.includes(a.id) && total(a) <= best + reach); if (!list.length) list = ANIMALS;
+  // Somebody about as good as the child's best one, not seen lately, and more often of a kind that still has a medal to win.
+  // It can be any animal. A card is one that has been found, or one that is in the next two packs and is having a look.
+  visitor(side) {
+    const mine = side.list, md = side.medals, best = Math.max(...mine.map((a) => total(spOf(a)))), key = side.cardy ? "visitors2" : "visitors", seen = memo.get(key).split(" "), reach = this.levelNow(side).reach, had = new Set(mine.map((a) => a.id));
+    const pool = side.cardy ? [...(mine.length > 1 ? mine.map((a) => a.c) : []), ...this.al.order.filter((c) => !had.has(c.id)).slice(0, 2 * this.cfg.album.size)] : ANIMALS, near = pool.filter((a) => total(a) <= best + reach), list = [near.filter((a) => !seen.includes(a.id)), near, pool].find((l) => l.length);
     const w = list.map((a) => (md.n[a.t] > md.cups ? 1 : 2.5) * (a.r === 4 ? .4 : 1));
     let r = Math.random() * w.reduce((x, y) => x + y);
-    const a = list[w.findIndex((x) => (r -= x) < 0)] || list[0], names = a.names.filter((n) => !st.animals.some((x) => x.name === n));
-    memo.set("visitors", [a.id, ...seen].slice(0, 4).join(" "));
+    const a = list[w.findIndex((x) => (r -= x) < 0)] || list[0]; memo.set(key, [a.id, ...seen].slice(0, 4).join(" "));
+    if (side.cardy) return { c: a, id: a.id, look: 0, name: a.n };
+    const names = a.names.filter((n) => !mine.some((x) => x.name === n));
     return { id: a.id, look: 0, name: (names.length ? names : a.names)[Math.floor(Math.random() * (names.length || a.names.length))] };
   },
-  medalRow(md, fresh, full) {
-    return `<div class="medals" role="img" aria-label="Medals">${Object.keys(KINDS).map((k) => `<span class="md${full || md.n[k] > md.cups ? " on" : ""}${k === fresh ? " fresh" : ""}" style="--k:${KINDS[k].c[0]}">${kindIcon(k)}</span>`).join("")}<span class="cups${md.cups ? " on" : ""}">${CUP}${md.cups > 1 ? `<b>${md.cups}</b>` : ""}</span></div>`;
+  medalRow(side, md, fresh, full) {
+    const l = side.sorts;
+    return `<div class="medals${l.length > 6 ? " lots" : ""}" role="img" aria-label="Medals">${l.map((k) => `<span class="md${full || md.n[k.k] > md.cups ? " on" : ""}${k.k === fresh ? " fresh" : ""}" style="--k:${k.c[0]}" title="${esc(k.n)}">${kindIcon(k)}</span>`).join("")}<span class="cups${md.cups ? " on" : ""}">${CUP}${md.cups > 1 ? `<b>${md.cups}</b>` : ""}</span></div>`;
   },
   plate(a, i, hp, max) {
-    const s = BY[a.id];
-    return `<div class="plate p${i}"><div class="pn">${kindDot(s.t)}<span><b>${esc(a.name)}</b><small>${esc(animalName(s, a.look))}</small></span></div><div class="hs" role="img" aria-label="${plural(hp, "heart")}">${Array.from({ length: max }, (_, n) => `<i${n < hp ? "" : ` class="off"`}>${heartPic}</i>`).join("")}</div><div class="bestat">Best at ${movePic(bestMove(s))}</div></div>`;
+    const s = spOf(a);
+    return `<div class="plate p${i}"><div class="pn">${kindDot(s.kind)}<span><b>${esc(a.name)}</b><small>${esc(sortOf(a))}</small></span></div><div class="hs" role="img" aria-label="${plural(hp, "heart")}">${Array.from({ length: max }, (_, n) => `<i${n < hp ? "" : ` class="off"`}>${heartPic}</i>`).join("")}</div><div class="bestat">Best at ${movePic(bestMove(s))}</div></div>`;
   },
-  // A thought sits just above the head, and the place for a party hat says where that is.
-  fighter: (a, i) => `<div class="fr ${i ? "foe" : "me"}${BY[a.id].fly ? " flys" : ""}" style="--hx:${BY[a.id].hat[0] / 2}%;--hy:${(100 - BY[a.id].hat[1] / 1.8).toFixed(1)}%"><i class="shade"></i><div class="act"><div class="face">${pic(a.id, a.look)}</div></div><div class="think" hidden></div></div>`,
+  // A thought sits just above the head, and the place for a party hat says where that is. A picture is never turned round.
+  fighter: (a, i) => `<div class="fr ${i ? "foe" : "me"}${flies(a) ? " flys" : ""}${a.c ? " card" : ""}" style="${headAt(a)}"><i class="shade"></i><div class="act"><div class="face">${faceOf(a)}</div></div><div class="think" hidden></div></div>`,
 
-  do_battle() { sound.tap(); this.openBattle(); },
-  do_fight(uid) { [...this.stack].reverse().forEach((d) => d.close()); this.openBattle(uid); },
-  openBattle(uid) {
-    if (this.arena || !this.st.animals.length) return;
-    const g = this.arena = { two: false, foe: this.guest || this.visitor() };
-    g.d = this.dialog(`<div class="ring"></div>`, "arena", () => { g.over = true; clearTimeout(g.nudge); this.guest = g.met ? null : g.foe; this.arena = null; this.changed(); });
+  do_battle() { sound.tap(); this.openBattle(null, this.hv ? this.hv.side.key : undefined); },
+  do_fight(uid) { const h = this.hv, key = this.st.sides.album.list.some((a) => a.uid === uid) ? "album" : "animals"; this.clearTo(h && h.side.key === key ? h.d : null); this.openBattle(uid, key); },
+  openBattle(uid, key) {
+    const side = this.teamNow(key); if (this.arena || !side) return;
+    const g = this.arena = { side, two: false, foe: this.guestOf(side) };
+    g.d = this.dialog(`<div class="ring"></div>`, "arena", () => { g.over = true; clearTimeout(g.nudge); this.guests[g.side.key] = g.met ? null : g.foe; this.arena = null; this.changed(); });
     // Moves are heard as the finger goes down, so two people can press at the same moment.
     g.d.addEventListener("pointerdown", (e) => { const b = e.target.closest(".mv"); if (b && !b.disabled) this.do_move(b.dataset.a.slice(5)); });
-    if (uid && this.st.battles.left) this.do_send(uid); else this.pickView(true);
+    if (uid && this.st.battles.left) { if (g.foe.id === "c" + (side.list.find((a) => a.uid === uid) || {}).no) g.foe = this.visitor(side); this.do_send(uid); } else this.pickView(true);
   },
-  ringHtml(cls, html) { const r = this.arena.d.querySelector(".ring"); r.className = "ring " + cls; r.innerHTML = place(BY[this.arena.foe.id].t) + closeX + html; return r; },
+  ringHtml(cls, html) { const r = this.arena.d.querySelector(".ring"); r.className = `ring ${cls}${this.arena.side.cardy ? " cards" : ""}`; r.innerHTML = placeOf(this.arena.foe) + closeX + html; return r; },
 
   // ---------- choosing who goes ----------
   pickView(hello) {
-    const g = this.arena, st = this.st, f = g.foe, s = BY[f.id], k = KINDS[s.t], can = g.two || st.battles.left > 0;
-    const edge = (a) => (KINDS[BY[a.id].t].beats === s.t ? 1 : k.beats === BY[a.id].t ? -1 : 0);
-    const team = [...st.animals].sort((x, y) => edge(y) - edge(x) || y.n - x.n);
+    const g = this.arena, st = this.st, side = g.side, f = g.foe, s = spOf(f), can = g.two || st.battles.left > 0, md = side.medals, teams = st.teams, tired = side.cardy ? "Everybody is resting" : "Your animals are resting";
+    const edge = (a) => (strong(spOf(a), s) ? 1 : strong(s, spOf(a)) ? -1 : 0);
+    const team = side.list.filter((a) => !f.c || a.id !== f.id).sort((x, y) => edge(y) - edge(x) || y.n - x.n);
     const hp = heartsOf(s);
     this.ringHtml(`pickv${team.length > 6 ? " many" : ""}`, `<div class="guest">${this.plate(f, 1, hp, hp)}${this.fighter(f, 1)}<button class="btn slim" data-a="another">${ic("swap")}Somebody else</button></div>
-      <div class="send"><header><h2>${can ? "Who will you send?" : "Your animals are resting"}<button class="help in" data-a="tour:battle" aria-label="How battles work">?</button></h2>${this.medalRow(st.medals)}</header>${can ? (g.two ? `<p>The other person plays ${esc(f.name)}, the visitor.</p>` : "") : `<p>Do a job and they'll wake up for another battle.</p>`}
-        <div class="team${can ? "" : " naps"}">${team.map((a) => { const x = BY[a.id], c = KINDS[x.t].c; return `<button class="pal" data-a="send:${esc(a.uid)}" style="--k:${c[1]};--k0:${c[0]}"${can ? "" : " disabled"}>${edge(a) > 0 ? `<span class="good">${ic("thumb")}Good pick</span>` : ""}<span class="pp">${pic(a.id, a.look)}</span><b>${esc(a.name)}</b><span class="ph">${kindDot(x.t)}<i>${heartPic}</i>${heartsOf(x)}</span></button>`; }).join("")}</div>
+      <div class="send"><header><h2>${can ? "Who will you send?" : tired}<button class="help in" data-a="tour:battle" aria-label="How battles work">?</button></h2>${this.medalRow(side, md)}</header>${teams.length > 1 ? `<div class="modes which">${teams.map((x) => `<button data-a="team:${x.key}" aria-pressed="${x === side}">${esc(x.cardy ? this.al.name : "Animals")}</button>`).join("")}</div>` : ""}${can ? (g.two ? `<p>The other person plays ${esc(f.name)}, the visitor.</p>` : "") : `<p>Do a job and they'll wake up for another battle.</p>`}
+        <div class="team${can ? "" : " naps"}">${team.map((a) => { const x = spOf(a), c = x.kind.c; return `<button class="pal" data-a="send:${esc(a.uid)}" style="--k:${c[1]};--k0:${c[0]}"${can ? "" : " disabled"}>${edge(a) > 0 ? `<span class="good">${ic("thumb")}Good pick</span>` : ""}<span class="pp">${faceOf(a, { later: true })}</span><b>${esc(a.name)}</b><span class="ph">${kindDot(x.kind)}<i>${heartPic}</i>${heartsOf(x)}</span></button>`; }).join("")}</div>
         <div class="modes"><button data-a="mode:1" aria-pressed="${!g.two}">${ic("one")}On my own</button><button data-a="mode:2" aria-pressed="${g.two}">${ic("two")}With someone</button></div></div>`);
+    if (side.cardy) this.lookOut(g.d);
     if (!hello) return;
-    if (can && !g.two && !st.medals.wins && memo.get("tour/battle") !== "1") return this.do_tour("battle");
-    sound.voice(s); say(can ? `${an(s.n)[0].toUpperCase()}${an(s.n).slice(1)} wants to play. Who will you send?` : "Your animals are resting. Do a job to wake them up.");
+    if (can && !g.two && !st.teams.some((x) => x.medals.wins) && memo.get("tour/battle") !== "1") return this.do_tour("battle");
+    cry(f); sound.ahead(`${s.kind.a || ""} whoosh snore`);
     this.enter(1);
   },
+  do_team(key) { const g = this.arena; sound.tap(); if (g.side.key === key) return; this.guests[g.side.key] = g.foe; g.side = this.teamNow(key); g.foe = this.guestOf(g.side); this.pickView(true); },
   enter(i) { const el = this.act(i), w = el.offsetWidth * (i ? .8 : -.8); move(el, [{ transform: `translateX(${w}px)`, opacity: 0 }, { transform: `translateX(${w * .4}px) translateY(-12%)`, opacity: 1, offset: .4 }, { transform: "none", offset: .7 }, { transform: "translateY(-7%)", offset: .85 }, { transform: "none" }], 640); },
-  do_another() { sound.tap(); this.arena.foe = this.visitor(); this.pickView(true); },
-  do_mode(n) { sound.tap(); this.arena.two = n === "2"; this.pickView(); if (n === "2") say(`The other person plays ${this.arena.foe.name}, the visitor.`); },
+  do_another() { sound.tap(); this.arena.foe = this.visitor(this.arena.side); this.pickView(true); },
+  do_mode(n) { sound.tap(); this.arena.two = n === "2"; this.pickView(); },
 
   // ---------- the battle itself ----------
   act(i) { return this.arena.d.querySelector(`.fr.${i ? "foe" : "me"} .act`); },
   do_send(uid) {
-    const g = this.arena, a = this.st.animals.find((x) => x.uid === uid); if (!g || !a || g.step === "fight") return;
-    const mine = BY[a.id], it = BY[g.foe.id], lv = this.levelNow(), soft = memo.get("soft") === "1" ? 1 : 0;
+    const g = this.arena, a = g && g.side.list.find((x) => x.uid === uid); if (!a || g.step === "fight") return;
+    const mine = spOf(a), it = spOf(g.foe), lv = this.levelNow(g.side), soft = memo.get("soft") === "1" ? 1 : 0;
     Object.assign(g, { step: "fight", met: true, lv, who: [a, g.foe], sp: [mine, it], ready: [0, 0], pick: [null, null], last: -1, turn: 0, busy: true });
     g.max = [heartsOf(mine), g.two ? heartsOf(it) : Math.max(3, heartsOf(it) - lv.less - soft)]; g.hp = [...g.max];
     this.fightView();
   },
   deck(i) {
-    const g = this.arena, a = g.sp[i], o = g.sp[1 - i], t = TRICKS[a.id], hs = (m) => `<span class="pw">${heartPic.repeat(powerOf(a, m, o))}</span>`;
+    const g = this.arena, a = g.sp[i], o = g.sp[1 - i], t = tricksOf(a), hs = (m) => `<span class="pw">${heartPic.repeat(powerOf(a, m, o))}</span>`;
     return `<div class="deck d${i}" data-i="${i}">${MOVES.map((v, m) => `<button class="mv" data-a="move:${i}:${m}" style="--c:${v.c[0]};--c2:${v.c[1]}" aria-label="${t[m]}. ${v.n}. Beats ${MOVES[beatenMove(m)].n}" disabled>${moveIcon(m)}<span class="nm">${t[m]}</span>${hs(m)}<span class="bts">beats${movePic(beatenMove(m))}</span></button>`).join("")}
-      <button class="mv sp" data-a="move:${i}:${SPECIAL}" aria-label="${t[SPECIAL]}. Special" disabled>${kindIcon(a.t)}<span class="nm">${t[SPECIAL]}</span>${hs(SPECIAL)}<span class="pips">${"<i></i>".repeat(CHARGE)}</span></button></div>`;
+      <button class="mv sp" data-a="move:${i}:${SPECIAL}" aria-label="${t[SPECIAL]}. Special" disabled>${kindIcon(a.kind)}<span class="nm">${t[SPECIAL]}</span>${hs(SPECIAL)}<span class="pips">${"<i></i>".repeat(CHARGE)}</span></button></div>`;
   },
   async fightView() {
     const g = this.arena, [a, f] = g.who, [x, y] = g.sp;
-    this.ringHtml("fightv" + (g.two ? " duo" : ""), `<div class="glow"></div><div class="stage">${this.fighter(a, 0)}${this.fighter(f, 1)}${this.plate(a, 0, g.hp[0], g.max[0])}${this.plate(f, 1, g.hp[1], g.max[1])}<div class="shout" aria-hidden="true"></div></div>
+    this.ringHtml("fightv" + (g.two ? " duo" : ""), `<div class="glow"></div><div class="stage"><div class="behind"></div>${this.fighter(a, 0)}${this.fighter(f, 1)}${this.plate(a, 0, g.hp[0], g.max[0])}${this.plate(f, 1, g.hp[1], g.max[1])}<div class="shout" aria-hidden="true"></div></div>
       <div class="tell" role="status"></div><div class="decks">${this.deck(0)}${g.two ? this.deck(1) : ""}</div>`);
-    sound.voice(x); this.enter(0); this.enter(1);
-    const up = KINDS[x.t].beats === y.t, down = KINDS[y.t].beats === x.t;
-    const line = up ? `${KINDS[x.t].why}! An extra heart each time for ${a.name}.` : down ? `Careful of ${f.name}. ${KINDS[y.t].why}!` : `${a.name} against ${f.name}!`;
-    this.tell(line); if (up || down) talk.ahead(line); await wait(700); if (g.over) return;
-    sound.voice(y); const said = up || down ? say(line) : null; await wait(up || down ? 1600 : 800);
-    await Promise.race([said, wait(1500)]); await this.hearOut(5500, 900);
+    cry(a); this.enter(0); this.enter(1);
+    const up = strong(x, y), down = strong(y, x), why = (p, q) => p.kind.why || `${p.kind.n} is strong against ${q.kind.n}`;
+    const line = up && down ? `${why(x, y)}. An extra heart each time for both of them!` : up ? `${why(x, y)}! An extra heart each time for ${a.name}.` : down ? `Careful of ${f.name}. ${why(y, x)}!` : `${a.name} against ${f.name}!`;
+    this.tell(line); await wait(700); if (g.over) return;
+    cry(f); await wait(up || down ? 2400 : 900); // long enough to read
     if (!g.over) this.nextTurn();
   },
-  // Waits until the words are nearly over, so that what comes next doesn't land on top of them.
-  async hearOut(most, left = 200) { const end = performance.now() + most, g = this.arena; while (g && !g.over && talk.ends > performance.now() + left && performance.now() < end) await wait(80); },
-  tell(t, aloud) { const el = this.arena.d.querySelector(".tell"); if (!el) return; el.textContent = t; move(el, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 180); if (aloud) say(t, null, true); },
+  tell(t) { const el = this.arena.d.querySelector(".tell"); if (!el) return; el.textContent = t; move(el, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 180); },
   bubble(i, html) { const b = this.arena.d.querySelector(`.fr.${i ? "foe" : "me"} .think`); b.hidden = !html; if (html) { b.innerHTML = html; pop(b); } },
-  plan(i, m) { return m === SPECIAL ? `<span class="mp spm">${kindIcon(this.arena.sp[i].t)}</span>` : movePic(m); },
+  plan(i, m) { return m === SPECIAL ? `<span class="mp spm">${kindIcon(this.arena.sp[i].kind)}</span>` : movePic(m); },
   // Puts the buttons as they should be: off while something is happening, and the special only once it is charged.
   decks(off) {
     const g = this.arena;
@@ -2810,7 +3264,7 @@ Object.assign(Page.prototype, {
       el.classList.toggle("off", !!off); el.classList.toggle("set", g.two && got && !off);
       el.querySelectorAll(".mv").forEach((b, m) => { b.disabled = !!off || got || (m === SPECIAL && !full); b.classList.toggle("mine", got && !g.two && g.pick[i] === m); });
       sp.querySelectorAll(".pips i").forEach((p, n) => p.classList.toggle("on", n < g.ready[i]));
-      if (full && !sp.classList.contains("full")) { sound.star(4); wobble(sp, 3); if (!g.told) { g.told = true; say("Your special is ready!", null, true); } }
+      if (full && !sp.classList.contains("full")) { sound.star(4); wobble(sp, 3); }
       sp.classList.toggle("full", full);
     });
   },
@@ -2818,7 +3272,7 @@ Object.assign(Page.prototype, {
     const g = this.arena; if (!g || g.over || g.step !== "fight") return;
     const name = g.who[1].name, it = g.sp[1];
     g.turn++; g.pick = [null, null]; g.busy = false; this.decks();
-    if (g.two) { this.bubble(0, "<b>…</b>"); this.bubble(1, "<b>…</b>"); return this.tell(g.turn > 1 ? "Pick again!" : "Both pick a move. No peeking!", g.turn < 2); }
+    if (g.two) { this.bubble(0, "<b>…</b>"); this.bubble(1, "<b>…</b>"); return this.tell(g.turn > 1 ? "Pick again!" : "Both pick a move. No peeking!"); }
     const own = g.lv.special && g.ready[1] >= g.lv.special;
     g.plan = own ? SPECIAL : visitorMove(it, g.last); if (!own) g.last = g.plan;
     const shown = own || Math.random() < g.lv.shows;
@@ -2839,30 +3293,34 @@ Object.assign(Page.prototype, {
 
   // One turn, acted out.
   async exchange() {
-    const g = this.arena, [m, n] = g.pick, r = clash(g.sp[0], g.sp[1], m, n), same = m === n, L = this.layer();
+    const g = this.arena, [m, n] = g.pick, r = clash(g.sp[0], g.sp[1], m, n), same = m === n, card = g.side.cardy, L = this.air();
     // If both would run out together the child's animal just hangs on, unless two people are playing.
     if (!g.two && g.hp[0] <= r.lost[0] && g.hp[1] <= r.lost[1]) r.lost[0] = g.hp[0] - 1;
     const w = r.win < 0 ? 0 : r.win, l = 1 - w, wm = g.pick[w], names = g.who.map((a) => a.name), special = wm === SPECIAL;
-    const told = r.win < 0 ? (special ? "Two specials at once!" : "Both the same. Bump!") : special ? `${names[w]} did a ${TRICKS[g.sp[w].id][SPECIAL].toLowerCase()}!` : same ? `Both the same, but ${names[w]} did it better!` : [`${names[w]} pushed right through the trick!`, `Too quick! ${names[l]} missed.`, `${names[w]} tricked ${names[l]}!`][wm];
+    const told = r.win < 0 ? (special ? "Two specials at once!" : "Both the same. Bump!") : special ? `${names[w]} did ${an(tricksOf(g.sp[w])[SPECIAL].toLowerCase())}!` : same ? `Both the same, but ${names[w]} did it better!` : [`${names[w]} pushed right through the trick!`, `Too quick! ${names[l]} missed.`, `${names[w]} tricked ${names[l]}!`][wm];
     this.decks(); this.bubble(0, this.plan(0, m)); this.bubble(1, this.plan(1, n));
     await wait(g.two ? 900 : 620); if (g.over) return;
     this.decks(true); this.bubble(0, ""); this.bubble(1, "");
     const el = [this.act(0), this.act(1)], mid = el.map((e) => { const b = e.parentNode.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height * .55 }; }), h = el[0].offsetHeight;
-    const film = (i, list) => { const v = { x: mid[1 - i].x - mid[i].x, y: mid[1 - i].y - mid[i].y }, up = el[i].offsetHeight; return list.map(([at, far, high, shape = "", o]) => ({ offset: at, transform: `translate(${(v.x * far).toFixed(1)}px,${(v.y * far - high * up).toFixed(1)}px) ${shape}`, ...(o == null ? {} : { opacity: o }), easing: "ease-in-out" })); };
+    // A picture leans where an animal squashes and stretches, and hardly grows. Two of them meet side by side, and never cover each other.
+    const way = (a, b, size) => size / Math.max(1, Math.abs(a - b)), near = card ? Math.max(.12, 1 - Math.min(way(mid[0].x, mid[1].x, (el[0].offsetWidth + el[1].offsetWidth) * .43), way(mid[0].y, mid[1].y, (el[0].offsetHeight + el[1].offsetHeight) * .43))) / .82 : 1;
+    const film = (i, list) => { const lean = g.who[i].c ? (t) => t.replace(/scale\([\d.]+,[\d.]+\)/g, `rotate(${i ? 6 : -6}deg)`).replace(/scale\(1\.\d+\)/g, "scale(1.07)") : (t) => t, v = { x: (mid[1 - i].x - mid[i].x) * near, y: (mid[1 - i].y - mid[i].y) * near }, up = card ? Math.min(el[i].offsetHeight, (el[i].parentNode.getBoundingClientRect().top - 6) / .78) : el[i].offsetHeight; return list.map(([at, far, high, shape = "", o]) => ({ offset: at, transform: `translate(${(v.x * far).toFixed(1)}px,${(v.y * far - high * up).toFixed(1)}px) ${lean(shape)}`, ...(o == null ? {} : { opacity: o }), easing: "ease-in-out" })); };
     const p = same && !special ? { ms: 1050, hit: .42, win: BUMP, lose: BUMP } : r.win < 0 ? { ...PLAYS[SPECIAL], lose: PLAYS[SPECIAL].win } : PLAYS[wm];
     const ms = calm() ? 500 : p.ms, at = (part, f) => setTimeout(() => !g.over && f(), ms * part);
     move(el[w], film(w, p.win), { duration: ms }); move(el[l], film(l, p.lose), { duration: ms });
     const from = (i) => { const o = L.getBoundingClientRect(), b = el[i].getBoundingClientRect(); return [b.left + b.width / 2 - o.left, b.top + b.height * .55 - o.top]; }; // where it is right now
+    const puff = (i, n, reach) => burst(L, ...from(i), card ? n * 2 : n, card ? h / 280 : reach, SPARKS);
     if (special) {
-      this.glow(g.sp[w].t); sound.rumble(); at(.1, () => { this.shout(`${TRICKS[g.sp[w].id][SPECIAL]}!`, true); sound.voice(g.sp[w], .8); });
-      at(.34, () => { this.stream(w, from(w), from(l), h); if (r.win < 0) this.stream(l, from(l), from(w), h); });
-    } else if (same) at(.2, () => sound.whoosh());
-    else if (wm === 0) { at(.05, () => { sound.trick(); burst(L, ...from(l), 8, .4, SPARKS); }); at(.28, () => sound.whoosh()); }
-    else if (wm === 1) at(.16, () => sound.whoosh());
-    else { at(.1, () => sound.whoosh()); at(.2, () => { sound.trick(); burst(L, ...from(w), 12, .5, SPARKS); }); at(.52, () => burst(L, ...from(w), 8, .4, SPARKS)); }
+      this.glow(g.sp[w].kind); sound.rumble(); at(.1, () => { this.shout(`${tricksOf(g.sp[w])[SPECIAL]}!`, true); cry(g.who[w], .8); });
+      at(.34, () => { sound.play(g.sp[w].kind.a || "whoosh"); this.stream(w, from(w), from(l), h); if (r.win < 0) this.stream(l, from(l), from(w), h); });
+    } else if (same) at(.2, () => sound.play("whoosh"));
+    else if (wm === 0) { at(.05, () => { sound.trick(); puff(l, 8, .4); }); at(.28, () => sound.play("whoosh")); }
+    else if (wm === 1) at(.16, () => sound.play("whoosh"));
+    else { at(.1, () => sound.play("whoosh")); at(.2, () => { sound.trick(); puff(w, 12, .5); }); at(.52, () => puff(w, 8, .4)); }
     at(p.hit, () => {
       if (!special) this.shout(same ? "BUMP!" : MOVES[wm].noise[Math.floor(Math.random() * 3)]);
       if (same && !special) sound.boing(); else sound.thump();
+      if (r.win >= 0 && !special) setTimeout(() => !g.over && cry(g.who[w], 1, .8), 220); // whoever got through is pleased
       for (const i of [0, 1]) if (r.lost[i]) { this.hurt(i, r.lost[i]); if (!same || special) this.pow(i, from(i), h); }
       if (same && !special) { const [a, b] = [from(0), from(1)]; this.pow(-1, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], h); }
       this.tell(told);
@@ -2872,13 +3330,22 @@ Object.assign(Page.prototype, {
     if (g.hp[0] <= 0 || g.hp[1] <= 0) this.finish(); else this.nextTurn();
   },
   shout(t, long) { const s = this.arena.d.querySelector(".shout"); s.textContent = t; s.classList.toggle("long", !!long); move(s, [{ transform: "translate(-50%,-50%) rotate(-7deg) scale(.3)", opacity: 0 }, { transform: "translate(-50%,-50%) rotate(-7deg) scale(1.12)", opacity: 1, offset: .16 }, { transform: "translate(-50%,-50%) rotate(-7deg) scale(1)", opacity: 1, offset: .75 }, { transform: "translate(-50%,-60%) rotate(-7deg) scale(1)", opacity: 0 }], long ? 1300 : 950); },
-  glow(k) { const e = this.arena.d.querySelector(".glow"); e.style.background = KINDS[k].c[2]; move(e, [{ opacity: 0 }, { opacity: .55, offset: .12 }, { opacity: .55, offset: .6 }, { opacity: 0 }], 1900); },
-  pow(i, [x, y], h) { if (calm()) return; const p = document.createElement("i"); p.className = "pow"; p.innerHTML = POW; p.style.cssText = `left:${x}px;top:${y}px;width:${h * .8}px`; this.layer().append(p); p.animate([{ transform: "translate(-50%,-50%) scale(.2) rotate(-20deg)", opacity: 1 }, { transform: "translate(-50%,-50%) scale(1.05)", opacity: 1, offset: .35 }, { transform: "translate(-50%,-50%) scale(1.15) rotate(8deg)", opacity: 0 }], { duration: 460, easing: "ease-out" }).onfinish = () => p.remove(); },
+  glow(k) { const e = this.arena.d.querySelector(".glow"); e.style.background = k.c[2]; move(e, [{ opacity: 0 }, { opacity: .55, offset: .12 }, { opacity: .55, offset: .6 }, { opacity: 0 }], 1900); },
+  // Where sparks and bangs are drawn: over animals, but behind cards, so that nothing is ever on a picture.
+  air() { return this.arena.side.cardy ? this.arena.d.querySelector(".behind") : this.layer(); },
+  // A bang where it lands. Behind a card it is bigger, and shows all round it.
+  pow(i, [x, y], h) {
+    if (calm()) return; const p = document.createElement("i"), fr = i >= 0 && this.arena.who[i].c && this.act(i).parentNode; p.className = "pow"; p.innerHTML = POW; p.style.cssText = fr ? "left:50%;top:46%;width:172%" : `left:${x}px;top:${y}px;width:${h * (this.arena.side.cardy ? 1.5 : .8)}px`;
+    if (fr) fr.prepend(p); else this.air().append(p);
+    p.animate([{ transform: "translate(-50%,-50%) scale(.2) rotate(-20deg)", opacity: 1 }, { transform: "translate(-50%,-50%) scale(1.05)", opacity: 1, offset: .35 }, { transform: "translate(-50%,-50%) scale(1.15) rotate(8deg)", opacity: 0 }], { duration: 460, easing: "ease-out" }).onfinish = () => p.remove();
+  },
   // A special sends a flurry of its kind across: drops, leaves, sparks, stones or gusts.
   stream(i, a, b, h) {
-    if (calm()) return; const k = this.arena.sp[i].t, L = this.layer();
+    if (calm()) return; const g = this.arena, k = g.sp[i].kind, L = this.air();
+    // Between two cards it goes from beside the one to beside the other.
+    if (g.side.cardy) { const far = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, cut = (e) => Math.min(.42, e.offsetWidth * .44 / far), p = cut(this.act(i)), q = cut(this.act(1 - i)), v = [b[0] - a[0], b[1] - a[1]]; b = [b[0] - v[0] * q, b[1] - v[1] * q]; a = [a[0] + v[0] * p, a[1] + v[1] * p]; }
     for (let n = 0; n < 14; n++) {
-      const d = document.createElement("i"), s = h * (.12 + Math.random() * .13), q = (Math.random() - .5) * h * .7; d.className = "fleck"; d.innerHTML = kindIcon(k); d.style.cssText = `left:${a[0]}px;top:${a[1]}px;width:${s}px;color:${KINDS[k].c[n % 3 ? 0 : 1]}`; L.append(d);
+      const d = document.createElement("i"), s = h * (.12 + Math.random() * .13), q = (Math.random() - .5) * h * .7; d.className = "fleck"; d.innerHTML = kindIcon(k); d.style.cssText = `left:${a[0]}px;top:${a[1]}px;width:${s}px;color:${k.c[n % 3 ? 0 : 1]}`; L.append(d);
       d.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 0 }, { transform: `translate(calc(-50% + ${(b[0] - a[0]) * .5}px),calc(-50% + ${(b[1] - a[1]) * .5 - h * .2 + q}px)) scale(1.2) rotate(140deg)`, opacity: 1, offset: .5 }, { transform: `translate(calc(-50% + ${b[0] - a[0]}px),calc(-50% + ${b[1] - a[1] + q * .3}px)) scale(.7) rotate(300deg)`, opacity: .2 }], { duration: 560, delay: n * 34, easing: "ease-in-out", fill: "backwards" }).onfinish = () => d.remove();
     }
   },
@@ -2891,62 +3358,108 @@ Object.assign(Page.prototype, {
   // ---------- how it ended ----------
   async finish() {
     const g = this.arena, out = [0, 1].filter((i) => g.hp[i] <= 0), w = out.length > 1 ? -1 : 1 - out[0], names = g.who.map((a) => a.name), me = g.who[0], kind = g.sp[1].t;
-    g.step = "end"; this.decks(true); sound.nap();
+    g.step = "end"; this.decks(true); sound.nap(); setTimeout(() => !g.over && sound.play("snore", { gain: .8 }), 900);
     for (const i of out) { const f = this.act(i).parentNode; f.classList.add("nap"); if (!calm()) f.insertAdjacentHTML("beforeend", `<span class="zz"><i>z</i><i>z</i><i>z</i></span>`); }
     this.tell(w < 0 ? "Both of them need a nap!" : `${names[1 - w]} needs a nap.`);
-    const md = this.st.medals, fresh = !g.two && !w && md.n[kind] <= md.cups ? kind : "", cup = fresh && Object.keys(KINDS).every((k) => k === kind || md.n[k] > md.cups), wins = me.wins + (w ? 0 : 1);
+    const side = g.side, md = side.medals, fresh = !g.two && !w && md.n[kind] <= md.cups ? kind : "", cup = fresh && side.sorts.every((k) => k.k === kind || md.n[k.k] > md.cups), wins = me.wins + (w ? 0 : 1);
     let left = this.st.battles.left;
     if (!g.two) {
       left = Math.max(0, left - 1); memo.set("soft", w ? "1" : "");
-      this.st.ask("battle", { id: me.uid, approve: !w, note: kind }).then((r) => { if (!r.ok) this.toast(r.message); });
+      side.ask("battle", { id: me.uid, approve: !w, note: kind }).then((r) => { if (!r.ok) this.toast(r.message); });
     }
-    const line = g.two ? (w < 0 ? "Nobody won that one. Again?" : "What a battle!") : w ? `${me.name} needs a nap. Look which move beats which:` : cup ? "All five medals. You won the cup!" : fresh ? `You won the ${KINDS[kind].n.toLowerCase()} medal!` : `That's ${plural(wins, "win")} for ${me.name}.`;
-    const title = w < 0 ? "It's a draw!" : w && !g.two ? "Good try!" : `${names[w]} won!`; talk.ahead(`${title} ${line}`);
-    await wait(900); await this.hearOut(2000); if (g.over) return;
-    if (w >= 0) { const d = this.act(w); for (let i = 0; i < 3; i++) setTimeout(() => !g.over && hop(d, d.offsetHeight * .18), i * 480); sound.voice(g.sp[w]); }
+    const line = g.two ? (w < 0 ? "Nobody won that one. Again?" : "What a battle!") : w ? `${me.name} needs a nap. Look which move beats which:` : cup ? `All ${side.sorts.length} medals. You won the cup!` : fresh ? `You won the ${g.sp[1].kind.n.toLowerCase()} medal!` : `That's ${plural(wins, "win")} for ${me.name}.`;
+    const title = w < 0 ? "It's a draw!" : w && !g.two ? "Good try!" : `${names[w]} won!`;
+    await wait(1500); if (g.over) return;
+    if (w >= 0) { const d = this.act(w); for (let i = 0; i < 3; i++) setTimeout(() => !g.over && hop(d, d.offsetHeight * .18), i * 480); setTimeout(() => !g.over && cry(g.who[w]), 350); }
     if (g.two ? w >= 0 : !w) { (cup ? sound.rare : sound.tada).call(sound); this.party(!!cup || g.two); }
     if (cup) md.cups++;
     const n = { ...md.n, [kind]: md.n[kind] + (w ? 0 : 1) };
-    g.d.querySelector(".decks").innerHTML = `<div class="result">${g.two || w ? "" : `<div class="rzw">${cup ? CUP : rosette(wins)}</div>`}<div class="rtx"><h2>${esc(title)}</h2><p>${esc(line)}</p>${g.two ? "" : w ? RING : this.medalRow({ ...md, n }, fresh, cup)}</div>
+    g.d.querySelector(".decks").innerHTML = `<div class="result">${g.two || w ? "" : `<div class="rzw">${cup ? CUP : rosette(wins)}</div>`}<div class="rtx"><h2>${esc(title)}</h2><p>${esc(line)}</p>${g.two ? "" : w ? RING : this.medalRow(side, { ...md, n }, fresh, cup)}</div>
       <div class="btns">${g.two || left ? `<button class="btn go" data-a="rematch">${ic("swap")}Play again</button><button class="btn" data-a="close">Finish</button>` : `<p>That's all for today. Do a job for another one!</p><button class="btn go" data-a="close">Finish</button>`}</div></div>`;
     g.d.querySelector(".ring").classList.add("ended");
     move(g.d.querySelector(".result"), [{ transform: "translateY(40px)", opacity: 0 }, { transform: "none", opacity: 1 }], 260);
     pop(g.d.querySelector(".rzw")); if (fresh) setTimeout(() => !g.over && pop(g.d.querySelector(".md.fresh")), 500);
-    this.tell(""); say(`${title} ${line}`, null, true);
+    this.tell("");
   },
-  do_rematch() { sound.tap(); const g = this.arena; g.step = "pick"; g.foe = this.visitor(); this.pickView(true); },
+  do_rematch() { sound.tap(); const g = this.arena; g.step = "pick"; g.foe = this.visitor(g.side); this.pickView(true); },
+});
+
+// ---------- the first choice ----------
+// With an album there are two sanctuaries, and the page opens on two big doors, one to each. Who would like something
+// behind a door, and whether a present is waiting there, can be seen on it. Without an album there is nothing to choose, and the page opens as it always did.
+const HILLS = `<svg class="sl" viewBox="0 0 500 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 76C70 40 150 44 230 72 310 36 420 40 500 66v80H0z" fill="var(--far)"/><path d="M0 92C130 70 260 86 500 82v60H0z" fill="var(--gr1)"/><ellipse cx="250" cy="122" rx="66" ry="14" fill="#58bfe6"/>${tree(44, 100, .5, "leaf2")}${tree(296, 96, .42)}</svg>`;
+const BAY = `<svg class="sl" viewBox="0 0 500 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M210 74l52-40q8-7 16 0l34 26 34-30q8-7 16 0l60 48z" fill="var(--far)"/><path d="M0 62h330v60H0z" fill="var(--sea1)"/><path d="M0 62h330v5H0z" fill="#fff" opacity=".5"/><path d="M40 80q8-5 16 0t16 0M150 76q8-5 16 0t16 0M96 94q8-5 16 0t16 0" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".6"/><path d="M0 108C70 98 150 108 230 84 330 58 420 66 500 70v76H0z" fill="var(--sand1)"/><path d="M190 146C220 104 300 78 400 80c40 0 74 0 100 4v62z" fill="var(--gr1)"/>${tree(330, 92, .4, "leaf2")}${tree(462, 96, .5)}</svg>`;
+const MINI = { animals: HILLS, album: BAY };
+
+Object.assign(Page.prototype, {
+  // Who is on a door: first those that would like something, then the newest.
+  atDoor(s, n = 3) { const w = s.wishes, todo = w.filter((x) => !x.done), lead = s.cardy ? null : this.st.buddy; return { w, todo, who: [...new Set([...todo, ...w].map((x) => x.a).concat(lead || [], [...s.list].reverse()))].slice(0, n) }; },
+  folkHtml(s, o) {
+    const { w, todo, who } = this.atDoor(s), hat = this.st.hat;
+    return who.map((a, i) => { const x = todo.find((y) => y.a === a); return `<span class="sp sp${i}">${faceOf(a, { hat, ...o })}${x ? `<i class="bb">${wishPic(x.op, a)}</i>` : w.length && !todo.length && !i ? `<i class="bb ok">${heartPic}</i>` : ""}</span>`; }).join("");
+  },
+  // The doors on the page itself: a little view of each land, with somebody who would like something.
+  drawSanc() {
+    const st = this.st, two = st.two, on = { animals: this.cfg.sanctuary !== false && (two || st.animals.length > 0), album: two };
+    this.root.querySelectorAll(".zoo,.play").forEach((e) => e.classList.toggle("both", two));
+    this.root.querySelectorAll(".sanc").forEach((e) => {
+      const k = e.dataset.k, s = st.sides[k]; e.hidden = !on[k]; if (!on[k]) return void this.put(e, "");
+      const left = s.wishes.filter((x) => !x.done).length, name = !two ? "Sanctuary" : s.cardy ? this.al.name : "Animals";
+      e.setAttribute("aria-label", `${name}. ${!s.list.length ? "Nobody is here yet" : left ? "Someone would like something" : "Everyone is happy"}${s.gifts.n ? ", and a present is waiting" : ""}`);
+      this.put(e, `${MINI[k]}<span class="sn">${esc(name)}</span>${this.folkHtml(s, { later: true })}${two && s.gifts.n ? `<i class="nx">${GIFT}</i>` : ""}`);
+    });
+    const p = this.$(".play"); p.hidden = ![...p.children].some((e) => !e.hidden);
+    if (two) this.lookOut(this.$(".w"));
+  },
+
+  openGate() {
+    if (this.gate || !this.st.two) return;
+    const g = this.gate = this.dialog(`<div class="gate-v"><header>${purse("small")}<h2>Where shall we go?</h2><div class="tools"><button class="tool mute" data-a="mute" aria-label="Sound on or off"></button>${this.cfg.home ? `<button class="tool" data-a="home" aria-label="Back to the house">${ic("home")}</button>` : ""}</div></header>
+      <div class="doors">${this.st.worlds.map((s) => `<button class="door ${s.cls}" data-a="into:${s.key}">${s.land()}<span class="crowd"></span><span class="sign"></span><span class="extra"></span></button>`).join("")}</div><button class="btn go tojobs" data-a="close"></button></div>`, "arena gate", () => { if (this.gate === g) this.gate = null; this.changed(); });
+    this.drawCount(); this.drawGoal(); this.drawGate();
+    this.gate.querySelectorAll(".door").forEach((e, i) => move(e, [{ transform: "translateY(60px) scale(.94)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, delay: i * 110, easing: "cubic-bezier(.2,1.3,.4,1)", fill: "backwards" }));
+  },
+  drawGate() {
+    const d = this.gate, st = this.st; if (!d) return; if (!st.two) return d.close();
+    for (const s of st.worlds) {
+      const el = d.querySelector(`[data-a="into:${s.key}"]`), g = s.gifts.n;
+      this.put(el.querySelector(".crowd"), this.folkHtml(s)); this.put(el.querySelector(".sign"), `<b>${esc(s.title)}</b><small>${s.found} of ${s.all}</small>`);
+      this.put(el.querySelector(".extra"), g ? `<i class="nx gi">${GIFT}</i>` : "");
+      el.setAttribute("aria-label", `${s.title}, ${s.found} of ${s.all}${g ? ". A present is waiting" : ""}`);
+    }
+    const jobs = st.jobsToday(), left = jobs.filter((j) => !j.log).length;
+    this.put(d.querySelector(".tojobs"), `${STAR}<span>My jobs</span><small>${!jobs.length ? "and the star shop" : left ? `${left} to go` : "all done!"}</small>`);
+    this.put(d.querySelector(".mute"), ic(sound.off ? "mute" : "sound"));
+  },
+  // Into one of them, from a door or from the other one. The new view comes in on top before the old one goes.
+  do_into(k) {
+    const h = this.hv, g = this.gate; sound.tap();
+    if (h && h.side.key === k) return g && g.close();
+    if (h) { h.over = true; this.hv = null; }
+    this.openHaven(null, k); setTimeout(() => { if (h && h.d.open) h.d.close(); if (g && g.open) g.close(); }, 260);
+  },
 });
 
 // ---------- the sanctuary: on the screen ----------
 const at = (x, y, w, z) => `left:${(x / 19.2).toFixed(2)}%;top:${(y / 10.8).toFixed(2)}%;width:${(w / 19.2).toFixed(2)}%;z-index:${z == null ? Math.round(y) : z}`;
-const wishPic = (op, id) => (op === "feed" ? foodPic(CARE[id].eats) : tool(TOOLS[op].art));
-const wishWord = (op, id) => ({ feed: FOODS[CARE[id].eats].n, wash: "a wash", teeth: BIRDY.includes(CARE[id].smile) ? "a beak polish" : "clean teeth" })[op];
-const BIRDY = ["beak", "thin"];
-const patch = ([x, y]) => MUD.replace("<svg ", `<svg x="${x - 13}" y="${y - 13}" width="26" height="26" `);
-const muddy = (id, svg) => svg.replace(/<\/svg>$/, places(CARE[id].mud).map(patch).join("") + "</svg>");
 // Awake at night, like the real ones.
 const NIGHT_OWLS = ["ruru", "kiwi", "kakapo", "tuatara", "weta", "tuna"];
 const three = (l) => l.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 
 Object.assign(Page.prototype, {
-  // The way in: a little view of the land with the animals that would like something.
-  drawSanc() {
-    const st = this.st, on = st.animals.length > 0 && this.cfg.sanctuary !== false, w = on ? st.wishes : [], left = w.filter((x) => !x.done), g = on ? st.garden : {};
-    const who = [...new Set([...left, ...w].map((x) => x.a))].slice(0, 3); for (const a of st.animals) if (on && who.length < 3 && !who.includes(a)) who.push(a);
-    const html = on ? `<svg class="sl" viewBox="0 0 500 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 76C70 40 150 44 230 72 310 36 420 40 500 66v80H0z" fill="var(--far)"/><path d="M0 92C130 70 260 86 500 82v60H0z" fill="var(--gr1)"/><ellipse cx="250" cy="122" rx="66" ry="14" fill="#58bfe6"/>${tree(44, 100, .5, "leaf2")}${tree(296, 96, .42)}</svg>
-      <span class="sn">Sanctuary</span>${who.map((a, i) => { const x = left.find((y) => y.a === a); return `<span class="sp sp${i}">${pic(a.id, a.look, { hat: st.hat })}${x ? `<i class="bb">${wishPic(x.op, a.id)}</i>` : w.length && !left.length && !i ? `<i class="bb ok">${heartPic}</i>` : ""}</span>`; }).join("")}` : "";
-    this.root.querySelectorAll(".sanc").forEach((e) => { e.hidden = !on; e.setAttribute("aria-label", `Sanctuary. ${left.length ? "Someone would like something" : "Everyone is happy"}${g.gifts ? ", and a present is waiting" : ""}`); this.put(e, html); });
-    const p = this.$(".play"); p.hidden = ![...p.children].some((e) => !e.hidden);
+  // Closes whatever is on top of one of the big views, or everything if it isn't open.
+  clearTo(d) { const i = d ? this.stack.indexOf(d) : -1; this.stack.slice(i + 1).reverse().forEach((x) => x.close()); },
+  do_care(uid) {
+    const h = this.hv, key = this.st.sides.album.list.some((a) => a.uid === uid) ? "album" : "animals"; sound.tap();
+    if (h && h.side.key === key) { this.clearTo(h.d); return this.careView(uid); }
+    this.clearTo(); if (h) this.hv = null; this.openHaven(uid, key);
   },
-
-  do_haven() { sound.tap(); this.openHaven(); },
-  do_care(uid) { [...this.stack].reverse().forEach((d) => d.close()); this.openHaven(uid); },
-  openHaven(uid) {
-    if (this.hv || !this.st.animals.length) return;
-    const h = this.hv = {};
-    h.d = this.dialog(`<div class="hv"></div>`, "arena haven", () => { h.over = true; clearInterval(h.drops); this.hv = null; this.changed(); });
+  openHaven(uid, key = "animals") {
+    const side = this.st.sides[key]; if (this.hv || (!this.st.two && !side.list.length)) return;
+    const h = this.hv = { side }; memo.set("world", key);
+    h.d = this.dialog(`<div class="hv"></div>`, `arena haven ${side.cls}`, () => { h.over = true; clearInterval(h.drops); if (this.hv === h) this.hv = null; this.changed(); });
     h.el = h.d.querySelector(".hv");
-    for (const [ev, f] of [["pointerdown", "grab"], ["pointermove", "drag"], ["pointerup", "drop"], ["pointercancel", "drop"]]) h.d.addEventListener(ev, (e) => this[f](e));
+    for (const [ev, f] of [["pointerdown", "grab"], ["pointermove", "drag"], ["pointerup", "drop"], ["pointercancel", "drop"]]) h.d.addEventListener(ev, (e) => { if (this.hv === h) this[f](e); });
     if (uid) this.careView(uid); else this.landView(true);
   },
 
@@ -2956,81 +3469,102 @@ Object.assign(Page.prototype, {
 
   // ---------- the land ----------
   landView(hello) {
-    const h = this.hv, st = this.st, sideways = h.pet ? homeOf(h.pet)[0] : null;
-    this.visit(); Object.assign(h, { view: "land", pet: null, op: null, tool: null, held: null, marks: [], busy: false });
+    const h = this.hv, st = this.st, side = h.side, other = st.worlds.find((s) => s !== side);
+    this.visit(); Object.assign(h, { view: "land", op: null, tool: null, held: null, marks: [], busy: false });
     h.el.className = "hv land-v";
-    h.el.innerHTML = `<div class="pan"><div class="world">${LAND()}<div class="yard"></div><div class="wants"></div></div></div>
-      <button class="hud meter" data-a="gift"></button><div class="hud asks"></div><button class="hud help" data-a="tour:care" aria-label="How to look after them">?</button>${closeX}<div class="tell" role="status"></div>`;
-    this.drawHaven();
-    const pan = h.el.querySelector(".pan"), first = st.wishes.find((w) => !w.done), x = sideways != null ? sideways : first ? homeOf(first.a)[0] : 960;
-    pan.scrollLeft = pan.scrollWidth * x / 1920 - pan.clientWidth / 2;
+    h.el.innerHTML = `<div class="pan"><div class="world">${side.land()}<div class="yard"></div><div class="folk"></div><div class="wants"></div></div></div>
+      <button class="hud meter" data-a="gift"></button><div class="hud asks"></div><button class="hud help" data-a="tour:${side.tour}" aria-label="How to look after them">?</button>${closeX}
+      ${purse("hud small")}<button class="hud first" data-a="spend:${side.cardy ? "pack" : "egg"}" hidden></button><div class="hud dock">${other ? `<button data-a="shelf" aria-label="${esc(side.title)}">${ic("book")}</button>${this.cfg.battles === false ? "" : `<button data-a="battle" class="tofight" aria-label="Battle">${CUP}</button>`}<button data-a="into:${other.key}" class="across ${other.cls}" aria-label="Go to ${esc(other.title)}">${MINI[other.key]}<i>${ic("swap")}</i></button>` : ""}</div><div class="tell" role="status"></div>`;
+    this.drawHaven(); this.drawCount(); this.drawGoal();
+    const first = side.wishes.find((w) => !w.done); this.lookAt(h.pet || (first && first.a)); h.pet = null;
     if (!hello) return;
-    if (!st.hearts && memo.get("tour/care") !== "1") return this.do_tour("care");
+    if (!side.list.length) return this.greet();
+    if (!side.hearts && memo.get("tour/" + side.tour) !== "1") return this.do_tour(side.tour);
     this.greet();
   },
+  // Slides the land along to somebody, on a screen too narrow for all of it.
+  lookAt(a) { const h = this.hv, pan = h.el.querySelector(".pan"), o = a && h.side.out.find((x) => x[0].uid === a.uid); if (pan) pan.scrollLeft = pan.scrollWidth * (o ? o[1][0] : 960) / 1920 - pan.clientWidth / 2; },
   greet() {
-    const st = this.st, left = st.wishes.filter((w) => !w.done).length, many = new Set(st.wishes.filter((w) => !w.done).map((w) => w.a)).size;
-    const t = st.garden.gifts ? "There's a present for the sanctuary. Tap it!" : !left ? "Everyone is happy today." : many > 1 ? `${["", "", "Two", "Three"][many]} animals would like something.` : `${st.wishes.find((w) => !w.done).a.name} would like something.`;
-    this.note(t, true); this.hv.el.querySelectorAll(".want").forEach((e, i) => setTimeout(() => pop(e.firstElementChild), 250 + i * 160));
+    const s = this.hv.side, todo = s.wishes.filter((w) => !w.done), many = new Set(todo.map((w) => w.a)).size, nx = s.list.length ? null : s.next;
+    const t = nx ? this.hv.hint = this.nobody(nx) : s.gifts.n ? "There's a present for the sanctuary. Tap it!"
+      : !todo.length ? "Everyone is happy today." : many > 1 ? `${["", "", "Two", "Three"][many]}${s.cardy ? "" : " animals"} would like something.` : `${todo[0].a.name} would like something.`;
+    this.note(t); this.hv.el.querySelectorAll(".want").forEach((e, i) => setTimeout(() => pop(e.firstElementChild), 250 + i * 160));
+    if (!todo.length) return; const a = todo[0].a, here = this.stay(); setTimeout(() => here() && !this.touring && cry(a, 1, .7), 700); // the one that would like something says so
   },
-  // A line at the bottom, said out loud as well if it matters.
-  note(t, aloud, who) {
+  nobody: (t) => `Nobody lives here yet. ${t.can ? "Tap it to swap your stars!" : `${plural(t.left, "more star")} to go!`}`,
+  // A line at the bottom.
+  note(t) {
     const h = this.hv, el = h && h.el.querySelector(".tell"); if (!el) return; clearTimeout(h.gone);
     el.textContent = t; el.classList.remove("gone"); if (!calm()) el.animate([{ opacity: 0 }, { opacity: 1 }], 180);
-    if (aloud) { say(t, who, h.said === h.visit); h.said = h.visit; } // within one visit a line may finish before the next
     if (h.view === "land" && !h.placing) h.gone = setTimeout(() => el.classList.add("gone"), 8000); // so that it hides nobody for long
   },
   drawHaven() {
-    const h = this.hv, st = this.st; if (!h) return;
-    if (h.view === "care" && h.pet && !st.animals.some((a) => a.uid === h.pet.uid)) { this.toast("That animal has gone."); this.landView(); }
+    const h = this.hv, st = this.st; if (!h) return; const side = h.side;
+    if (side.cardy && !st.two) return h.d.close();
+    if (h.view === "care" && h.pet && !side.list.some((a) => a.uid === h.pet.uid)) { this.toast(`${h.pet.name} has gone.`); this.landView(); }
     if (h.view !== "land") return;
-    const t = isoDay(), hr = new Date().getHours(), late = st.night && (hr >= 20 || hr < 6), wishes = st.wishes, todo = wishes.filter((w) => !w.done), g = st.garden, had = st.planted;
-    this.put(h.el.querySelector(".yard"), had.map(({ k, i }) => { const [x, y, w] = PLOTS[i]; return `<button class="thing t-${k}" data-a="thing:${k}" style="${at(x, y, w * 1.12, y - 40)}" aria-label="${THINGS[k].n}">${thingPic(k)}</button>`; }).join("")
-      + st.animals.map((a) => { const s = BY[a.id], [x, y, w] = homeOf(a), dirty = todo.some((q) => q.a === a && q.op === "wash"), p = pic(a.id, a.look, { hat: st.hat }); return `<button class="pet${s.fly ? " air" : ["plesio", "tuna"].includes(a.id) ? " wet" : ""}${late && !NIGHT_OWLS.includes(a.id) ? " zzz" : ""}" data-a="pet:${esc(a.uid)}" style="${at(x, y, w)}" aria-label="${esc(a.name)}">${dirty ? muddy(a.id, p) : p}</button>`; }).join(""));
+    const hr = new Date().getHours(), late = st.night && (hr >= 20 || hr < 6), wishes = side.wishes, todo = wishes.filter((w) => !w.done), g = side.gifts, had = side.planted, out = side.out, home = new Map(out.map(([a, p]) => [a, p]));
+    this.put(h.el.querySelector(".yard"), had.map(({ k, i }) => { const [x, y, w] = side.plots[i]; return `<button class="thing t-${k}" data-a="thing:${k}" style="${at(x, y, w * 1.12, y - 40)}" aria-label="${THINGS[k].n}">${thingPic(k)}</button>`; }).join(""));
+    this.put(h.el.querySelector(".folk"), out.map(([a, [x, y, w]]) => { const dirty = todo.some((q) => q.a === a && q.op === "wash"), p = faceOf(a, { hat: st.hat, later: true }); return `<button class="pet${flies(a) ? " air" : ["plesio", "tuna"].includes(a.id) ? " wet" : ""}${a.c ? " card" : late && !NIGHT_OWLS.includes(a.id) ? " zzz" : ""}" data-a="pet:${esc(a.uid)}" style="${at(x, y, w)}" aria-label="${esc(a.name)}">${dirty ? muddy(a, p) : p}</button>`; }).join(""));
     const n = {};
-    this.put(h.el.querySelector(".wants"), todo.map((q) => { const s = BY[q.a.id], [x, y, w] = homeOf(q.a), i = n[q.a.uid] = (n[q.a.uid] || 0) + 1; return `<button class="want" data-a="wish:${q.op}:${esc(q.a.uid)}" style="left:${((x + (s.hat[0] / 200 - .5) * w + (i - 1) * 112 + 14) / 19.2).toFixed(2)}%;top:${((y - (172 - s.hat[1]) * w / 200 + 2) / 10.8).toFixed(2)}%" aria-label="${esc(q.a.name)} would like ${wishWord(q.op, q.a.id)}">${wishPic(q.op, q.a.id)}</button>`; }).join("")
-      + (h.placing ? PLOTS.map(([x, y, w], i) => (had.some((p) => p.i === i) ? "" : `<button class="plot" data-a="plot:${i}" style="${at(x, y, w * .8, 2050)}" aria-label="Put it here"><i></i></button>`)).join("") : ""));
+    this.put(h.el.querySelector(".wants"), todo.map((q) => { const [x, y, w] = home.get(q.a), [dx, dy] = headOf(q.a), i = n[q.a.uid] = (n[q.a.uid] || 0) + 1, next = x + dx * w > 1580 ? -112 : 112; return `<button class="want" data-a="wish:${q.op}:${esc(q.a.uid)}" style="left:${((x + dx * w + (i - 1) * next + 14) / 19.2).toFixed(2)}%;top:${((y - dy * w + 2) / 10.8).toFixed(2)}%" aria-label="${esc(q.a.name)} would like ${wishWord(q.op, q.a)}">${wishPic(q.op, q.a)}</button>`; }).join("")
+      + (h.placing ? side.plots.map(([x, y, w], i) => (had.some((p) => p.i === i) ? "" : `<button class="plot" data-a="plot:${i}" style="${at(x, y, w * .8, 2050)}" aria-label="Put it here"><i></i></button>`)).join("") : ""));
     h.el.classList.toggle("placing", !!h.placing);
-    this.put(h.el.querySelector(".asks"), h.placing ? "" : wishes.map((q) => `<button class="ask${q.done ? " ok" : ""}" data-a="${q.done ? "pet" : `wish:${q.op}`}:${esc(q.a.uid)}" aria-label="${esc(q.a.name)}${q.done ? " is happy" : ` would like ${wishWord(q.op, q.a.id)}`}">${pic(q.a.id, q.a.look)}<i class="bb">${q.done ? heartPic : wishPic(q.op, q.a.id)}</i></button>`).join(""));
-    const m = h.el.querySelector(".meter"), shown = h.wait ? Math.max(0, g.over - h.wait) : g.over, full = !g.full && shown >= g.every && g.gifts > 0;
-    m.classList.toggle("full", full); m.setAttribute("aria-label", full ? "A present for the sanctuary" : g.full ? plural(st.hearts, "heart") : `${plural(Math.max(0, g.every - shown), "more heart")} for a present`);
-    this.put(m, g.full ? `<span class="mh"><i>${heartPic}</i></span><b>${st.hearts}</b>` : `<span class="mh">${Array.from({ length: g.every }, (_, i) => `<i class="${i < shown ? "on" : "off"}">${heartPic}</i>`).join("")}</span>${GIFT}`);
+    this.put(h.el.querySelector(".asks"), h.placing ? "" : wishes.map((q) => `<button class="ask${q.done ? " ok" : ""}" data-a="${q.done ? "pet" : `wish:${q.op}`}:${esc(q.a.uid)}" aria-label="${esc(q.a.name)}${q.done ? " is happy" : ` would like ${wishWord(q.op, q.a)}`}">${faceOf(q.a)}<i class="bb">${q.done ? heartPic : wishPic(q.op, q.a)}</i></button>`).join(""));
+    const m = h.el.querySelector(".meter"), shown = h.wait ? Math.max(0, g.over - h.wait) : g.over, full = !g.full && shown >= g.every && g.n > 0; m.hidden = h.el.querySelector(".help").hidden = !side.list.length;
+    m.classList.toggle("full", full); m.setAttribute("aria-label", full ? "A present for the sanctuary" : g.full ? plural(side.hearts, "heart") : `${plural(Math.max(0, g.every - shown), "more heart")} for a present`);
+    this.put(m, g.full ? `<span class="mh"><i>${heartPic}</i></span><b>${side.hearts}</b>` : `<span class="mh">${Array.from({ length: g.every }, (_, i) => `<i class="${i < shown ? "on" : "off"}">${heartPic}</i>`).join("")}</span>${GIFT}`);
+    this.drawFirst(); if (side.cardy) this.lookOut(h.d);
   },
-  do_land() { sound.tap(); talk.stop(); this.landView(); },
+  // While nobody lives here yet, the first egg or the first pack is in the middle, with what it costs. It only fills up if it
+  // is what the stars are being saved for.
+  drawFirst() {
+    const h = this.hv, e = h.el.querySelector(".first"), t = h.side.list.length ? null : h.side.next, f = h.el.querySelector(".tofight"); if (f) f.hidden = !h.side.list.length; e.hidden = !t; if (!t) return;
+    e.classList.toggle("can", t.can); e.setAttribute("aria-label", `${t.name}, ${plural(t.stars, "star")}`);
+    this.put(e, `<span class="gp">${t.pic}</span><b>${t.stars}${STAR}</b>${t.can ? `<span class="tag">Swap</span>` : t.aim ? `<span class="bar"><i style="transform:scaleX(${t.part.toFixed(3)})"></i></span>` : ""}`);
+    if (h.hint && this.hold == null && h.hint !== this.nobody(t)) this.note(h.hint = this.nobody(t));
+  },
+  do_shelf() { if (this.hv.side.cardy) { sound.tap(); this.openAlbum(); } else this.do_book(); },
+  // Somebody new comes into the land.
+  arrive(uids) {
+    const h = this.hv; if (!h || h.view !== "land") return; this.drawHaven(); const l = uids.map((u) => h.side.list.find((a) => a.uid === u)).filter(Boolean); if (!l.length) return;
+    this.lookAt(l[l.length - 1]);
+    l.forEach((a, i) => { const e = this.petEl(a.uid); if (e) move(e, [{ transform: "translateY(-160%)", opacity: 0 }, { transform: "none", opacity: 1, offset: .55, easing: "ease-out" }, { transform: "translateY(-14%)", offset: .72, easing: "ease-in" }, { transform: "none", offset: .88 }, { transform: "translateY(-4%)", offset: .94 }, { transform: "none" }], { duration: 900, delay: i * 260, easing: "ease-in", fill: "backwards" }); setTimeout(() => this.hv === h && sound.boing(), 420 + i * 260); });
+  },
+  do_land() { sound.tap(); this.landView(); },
   petEl(uid) { return this.hv.el.querySelector(`.pet[data-a="pet:${CSS.escape(uid)}"] .an`); },
-  do_pet(uid) { if (this.hv.placing) return; const w = this.st.wishes.find((x) => x.a.uid === uid && !x.done); this.careView(uid, w && w.op); },
+  do_pet(uid) { if (this.hv.placing) return; const w = this.hv.side.wishes.find((x) => x.a.uid === uid && !x.done); this.careView(uid, w && w.op); },
   do_wish(arg) { const i = arg.indexOf(":"); sound.tap(); this.careView(arg.slice(i + 1), arg.slice(0, i)); },
 
   // ---------- things that grow ----------
   do_gift(_, el) {
-    const st = this.st, h = this.hv, g = st.garden; if (h.placing) return;
-    if (!g.gifts) { sound.heart(); hop(el, 8); const n = g.every - g.over; return this.note(g.full ? `The sanctuary is full of good things! You have ${plural(st.hearts, "heart")}.` : `${plural(n, "more heart")} for a present.`, true); }
-    const had = st.planted.map((x) => x.k), free = Object.keys(THINGS).filter((k) => !had.includes(k));
-    // The same three on every screen: to begin with a tree, a pond and a nest.
-    const list = had.length ? free.sort((a, b) => chance(had.length + a) - chance(had.length + b)).slice(0, 3) : ["apple", "pond", "nest"];
+    const h = this.hv, side = h.side, g = side.gifts; if (h.placing) return;
+    if (!g.n) { sound.heart(); hop(el, 8); const n = g.every - g.over; return this.note(g.full ? `The sanctuary is full of good things! You have ${plural(side.hearts, "heart")}.` : `${plural(n, "more heart")} for a present.`); }
+    const had = side.planted.map((x) => x.k), free = Object.keys(THINGS).filter((k) => !had.includes(k)), luck = (k) => chance((side.cardy ? "shore" : "") + had.length + k);
+    // The same three on every screen: to begin with a tree, a pond and a nest, or for the cards a swing, flowers and a waterfall.
+    const list = had.length ? free.sort((a, b) => luck(a) - luck(b)).slice(0, 3) : side.first;
     sound.star(3);
     this.dialog(`<div class="dlg">${closeX}<h2>A present!</h2><p>What shall we add to the sanctuary?</p><div class="picks">${list.map((k) => `<button class="pk" data-a="take:${k}">${thingPic(k)}<span>${THINGS[k].n}</span></button>`).join("")}</div></div>`);
-    say("A present! What shall we add to the sanctuary?");
   },
   do_take(k) { this.do_close(); sound.tap(); this.placing(k, "Where shall it go? Tap a glowing spot."); },
   do_moveit(k) { sound.tap(); this.placing(k, "Tap a new spot for it."); },
-  placing(k, t) { const h = this.hv; if (!h || h.view !== "land") return; h.placing = k; this.drawHaven(); this.note(t, true); },
+  placing(k, t) { const h = this.hv; if (!h || h.view !== "land") return; h.placing = k; this.drawHaven(); this.note(t); },
   async do_plot(i, el) {
     const h = this.hv, k = h && h.placing; if (!k || h.busy) return; h.busy = true; const here = this.stay();
-    const r = await this.st.ask("plant", { note: k, stars: +i }); if (!here()) return; h.busy = false; h.placing = null;
-    if (!r.ok) { sound.no(); this.drawHaven(); return this.note(r.message, true); }
-    for (let n = 0; n < 20 && !this.st.planted.some((x) => x.k === k && x.i === +i); n++) await wait(80);
+    const r = await h.side.ask("plant", { note: k, stars: +i }); if (!here()) return; h.busy = false; h.placing = null;
+    if (!r.ok) { sound.no(); this.drawHaven(); return this.note(r.message); }
+    for (let n = 0; n < 20 && !h.side.planted.some((x) => x.k === k && x.i === +i); n++) await wait(80);
     if (!here()) return; this.drawHaven();
     const e = h.el.querySelector(`.t-${k} .th`); sound.plop(); if (!e) return;
     move(e, [{ transform: "scale(.1)", opacity: 0 }, { transform: "scale(1.14,.9)", opacity: 1, offset: .5 }, { transform: "scale(.95,1.06)", offset: .75 }, { transform: "none" }], 620);
     const L = this.layer(), o = L.getBoundingClientRect(), b = e.getBoundingClientRect(); burst(L, b.left + b.width / 2 - o.left, b.top + b.height * .7 - o.top, 18, .7);
-    this.note(`${THINGS[k].n}! What a lovely spot.`, true);
+    this.note(`${THINGS[k].n}! What a lovely spot.`);
     h.el.querySelectorAll(".pet .an").forEach((a, n) => setTimeout(() => hop(a, 16), 300 + n * 45));
   },
   // Tap a thing and something happens.
   do_thing(k, el) {
     const h = this.hv, t = THINGS[k], e = el.querySelector(".th"), $ = (q) => e.querySelector(q); if (h.placing) return;
-    sound[t.s]();
+    if (sound[t.s]) sound[t.s](); else sound.play(t.s);
     const L = this.layer(), o = L.getBoundingClientRect(), b = e.getBoundingClientRect(), mid = [b.left + b.width / 2 - o.left, b.top + b.height * .72 - o.top], turn = (list) => list.map((r) => ({ transform: `rotate(${r}deg)` }));
     if (k === "apple") { wobble(e, 3); move($(".drop"), [{ transform: "none" }, { transform: "translateY(90px)", offset: .4, easing: "ease-in" }, { transform: "translateY(70px)", offset: .55 }, { transform: "translateY(90px)", offset: .7 }, { transform: "translateY(90px)", opacity: 1, offset: .92 }, { transform: "translateY(90px)", opacity: 0 }], 1700); }
     else if (k === "swing") move($(".sway"), turn([0, 24, -22, 16, -12, 6, 0]), { duration: 2600, easing: "ease-in-out" });
@@ -3048,63 +3582,66 @@ Object.assign(Page.prototype, {
 
   // ---------- close up ----------
   careView(uid, op) {
-    const h = this.hv, st = this.st, a = st.animals.find((x) => x.uid === uid); if (!h || !a) return;
-    const s = BY[a.id], left = s.hat[0] > 138; // the thought goes on the side with more room
+    const h = this.hv, st = this.st, a = h && h.side.list.find((x) => x.uid === uid); if (!h || !a) return;
+    const s = spOf(a), left = headLeft(a); // the thought goes on the side with more room
     this.visit(); Object.assign(h, { view: "care", pet: a, op: null, tool: null, held: null, marks: [], busy: false, placing: null });
-    h.el.className = "hv care-v";
-    h.el.innerHTML = `${place(s.t)}<button class="x" data-a="land" aria-label="Back to the sanctuary">${ic("back")}</button><div class="plate">${this.careName(a)}</div>
-      <div class="stage"><div class="fr big${left ? " left" : ""}${s.fly ? " flys" : ""}" style="--hx:${s.hat[0] / 2}%;--hy:${(100 - s.hat[1] / 1.8).toFixed(1)}%"><i class="shade"></i><div class="act" data-a="tickle"><div class="face">${pic(a.id, a.look, { hat: op ? "" : st.hat })}<div class="over"></div></div></div><div class="think" hidden></div></div><div class="mirror" hidden></div></div>
+    h.el.className = `hv care-v${a.c ? " card" : ""}`;
+    h.el.innerHTML = `${placeOf(a)}<button class="x" data-a="land" aria-label="Back to the sanctuary">${ic("back")}</button><div class="plate">${this.careName(a)}</div>
+      <div class="stage"><div class="fr big${left ? " left" : ""}${flies(a) ? " flys" : ""}" style="${headAt(a)}"><i class="shade"></i><div class="beneath"></div><div class="act" data-a="tickle"><div class="face">${faceOf(a, { hat: op ? "" : st.hat })}<div class="over"></div></div></div><div class="think" hidden></div></div><div class="mirror" hidden></div></div>
       <div class="tell" role="status"></div><div class="bench"></div><div class="wand"></div>`;
-    sound.voice(s); move(this.big(), [{ transform: "translateY(30px) scale(.7)", opacity: 0 }, { transform: "scale(1.04,.97)", opacity: 1, offset: .6 }, { transform: "none" }], 420);
+    cry(a); sound.ahead("munch gulp"); move(this.big(), [{ transform: "translateY(30px) scale(.7)", opacity: 0 }, a.c ? { transform: "scale(1.03)", opacity: 1, offset: .6 } : { transform: "scale(1.04,.97)", opacity: 1, offset: .6 }, { transform: "none" }], 420);
     if (op) this["care_" + op](); else this.benchTools(true);
   },
-  careName(a) { return `<div class="pn">${kindDot(BY[a.id].t)}<span><b>${esc(a.name)}</b><small>${esc(animalName(BY[a.id], a.look))}</small></span></div>${a.hearts ? `<div class="ph"><i>${heartPic}</i>${a.hearts}</div>` : ""}`; },
+  careName(a) { return `<div class="pn">${kindDot(spOf(a).kind)}<span><b>${esc(a.name)}</b><small>${esc(sortOf(a))}</small></span></div>${a.hearts ? `<div class="ph"><i>${heartPic}</i>${a.hearts}</div>` : ""}`; },
   big() { return this.hv.el.querySelector(".act"); },
   over() { return this.hv.el.querySelector(".face .over"); },
+  beneath() { return this.hv.el.querySelector(".beneath"); },
   mind(html) { const b = this.hv.el.querySelector(".think"); b.hidden = !html; if (html) { b.innerHTML = html; pop(b); } },
   bench(html) { return this.put(this.hv.el.querySelector(".bench"), html); },
   // Where a point of the drawing is on the screen just now.
   where(m) { const b = this.hv.box.getBoundingClientRect(); return [b.left + b.width * m.x, b.top + b.height * m.y]; },
-  sprinkle(x, y, n, colours, cls = "crumb") {
-    if (calm()) return; const o = this.hv.el.getBoundingClientRect();
-    for (let i = 0; i < n; i++) { const d = document.createElement("i"); d.className = cls; d.style.cssText = `left:${x - o.left}px;top:${y - o.top}px;background:${colours[i % colours.length]}`; this.hv.el.append(d); const dx = (Math.random() - .5) * 150; d.animate([{ transform: "none" }, { transform: `translate(${dx * .6}px,-${20 + Math.random() * 50}px)`, offset: .35, easing: "ease-in" }, { transform: `translate(${dx}px,${120 + Math.random() * 90}px) rotate(${dx * 3}deg)`, opacity: 0 }], { duration: 620 + Math.random() * 300, easing: "ease-out" }).onfinish = () => d.remove(); }
+  sprinkle(x, y, n, colours, cls = "crumb", into = this.hv.el) {
+    if (calm()) return; const o = into.getBoundingClientRect();
+    for (let i = 0; i < n; i++) { const d = document.createElement("i"); d.className = cls; d.style.cssText = `left:${x - o.left}px;top:${y - o.top}px;background:${colours[i % colours.length]}`; into.append(d); const dx = (Math.random() - .5) * (cls === "drip" ? 520 : 150); d.animate([{ transform: "none" }, { transform: `translate(${dx * .6}px,-${20 + Math.random() * 50}px)`, offset: .35, easing: "ease-in" }, { transform: `translate(${dx}px,${120 + Math.random() * 90}px) rotate(${dx * 3}deg)`, opacity: 0 }], { duration: 620 + Math.random() * 300, easing: "ease-out" }).onfinish = () => d.remove(); }
   },
   twinkle(x, y, holder = this.over()) { if (calm()) return; const e = document.createElement("i"); e.className = "tw"; e.innerHTML = TWINKLE; e.style.cssText = `left:${x * 100}%;top:${y * 100}%`; holder.append(e); e.animate([{ transform: "translate(-50%,-50%) scale(0) rotate(0)" }, { transform: "translate(-50%,-50%) scale(1.15) rotate(40deg)", offset: .45 }, { transform: "translate(-50%,-50%) scale(0) rotate(90deg)" }], 640).onfinish = () => e.remove(); },
 
   benchTools(hello) {
-    const h = this.hv, a = h.pet, w = this.st.wishes.filter((x) => x.a.uid === a.uid && !x.done).map((x) => x.op), hr = new Date().getHours();
-    this.visit(); h.el.classList.remove("op-teeth"); h.el.querySelector(".mirror").hidden = true; this.over().innerHTML = ""; this.mind(""); h.op = h.tool = null; h.busy = false; h.marks = [];
-    this.bench(WISHES.map((k) => `<button class="use" data-a="use:${k}" style="--c:${TOOLS[k].c[0]};--c2:${TOOLS[k].c[1]}">${tool(TOOLS[k].art)}${k === "teeth" && BIRDY.includes(CARE[a.id].smile) ? "Beak" : TOOLS[k].n}${w.includes(k) ? `<i class="bb">${heartPic}</i>` : ""}</button>`).join(""));
-    this.note(hello ? `${a.name} says ${hr < 12 ? "good morning" : hr < 17 ? "hello" : "good evening"}!` : `What next for ${a.name}?`, hello, BY[a.id]);
+    const h = this.hv, a = h.pet, w = h.side.wishes.filter((x) => x.a.uid === a.uid && !x.done).map((x) => x.op), hr = new Date().getHours();
+    this.visit(); h.el.classList.remove("op-teeth", "op-wash"); h.el.querySelector(".mirror").hidden = true; this.over().innerHTML = this.beneath().innerHTML = ""; this.dish(false); this.mind(""); h.op = h.tool = null; h.busy = false; h.marks = [];
+    this.bench(WISHES.map((k) => `<button class="use" data-a="use:${k}" style="--c:${TOOLS[k].c[0]};--c2:${TOOLS[k].c[1]}">${tool(TOOLS[k].art)}${k === "teeth" && beaky(a) ? "Beak" : TOOLS[k].n}${w.includes(k) ? `<i class="bb">${heartPic}</i>` : ""}</button>`).join(""));
+    this.note(hello ? `${a.name} says ${hr < 12 ? "good morning" : hr < 17 ? "hello" : "good evening"}!` : `What next for ${a.name}?`);
   },
   do_use(op) { if (this.hv.busy) return; sound.tap(); this["care_" + op](); },
-  do_tickle(_, el) { const h = this.hv; if (h.tool || h.busy || h.op) return; sound.voice(BY[h.pet.id], 1.08); hop(el, el.offsetHeight * .1); },
+  do_tickle(_, el) { const h = this.hv; if (h.tool || h.busy || h.op) return; cry(h.pet, 1.08); hop(el, el.offsetHeight * .1); },
 
   // ---------- dinner ----------
   care_feed() {
-    const h = this.hv, a = h.pet, c = CARE[a.id]; this.visit(); h.op = "feed"; h.eaten = 0; h.box = h.el.querySelector(".face"); h.tool = null;
-    const list = three([c.eats, ...three(c.no.split(" ")).slice(0, 2)]);
-    this.mind(foodPic(c.eats));
-    this.bench(`<div class="fed">${"<i></i>".repeat(3)}</div>${list.map((k) => `<button class="fd" data-a="food:${k}" data-k="${k}" aria-label="${FOODS[k].n}">${foodPic(k)}</button>`).join("")}`);
-    this.note(`${a.name} is hungry. Which food does ${a.name} eat?`, true);
+    const h = this.hv, a = h.pet, c = h.diet = dietOf(a); this.visit(); h.op = "feed"; h.eaten = 0; h.box = h.el.querySelector(".face"); h.tool = null;
+    const list = three([c.want, ...three(c.other).slice(0, 2)]);
+    this.mind(c.pic(c.want)); this.dish(c.bowl);
+    this.bench(`<div class="fed">${"<i></i>".repeat(3)}</div>${list.map((k) => `<button class="fd" data-a="food:${k}" data-k="${k}" aria-label="${c.n(k)}">${c.pic(k)}</button>`).join("")}`);
+    this.note(c.ask);
   },
+  // For the cards there is a bowl at their feet, so that nothing is ever put on the picture.
+  dish(on) { const f = this.hv.el.querySelector(".face"), d = f.querySelector(".bowl"); if (!on) { if (d) d.remove(); return; } if (d) return; const e = document.createElement("i"); e.className = "bowl"; e.innerHTML = DISH; f.append(e); pop(e.firstElementChild); },
   do_food(k, el, e) { if (!e.detail) this.serve(k, el); }, // with a keyboard. Fingers are looked after by grab and drop
   async serve(k, el) {
-    const h = this.hv, a = h.pet, c = CARE[a.id]; if (h.busy || h.op !== "feed") return; h.busy = true; const here = this.stay();
-    const p = el.querySelector(".food"), r = p.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0] / 200, y: c.mouth[1] / 180 }), dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2, now = getComputedStyle(p).transform;
-    const right = k === c.eats, go = !calm() && p.animate([{ transform: now }, { transform: `translate(${dx}px,${dy}px) scale(${right ? .55 : .8})` }], { duration: 300, easing: "ease-in-out", fill: "forwards" });
+    const h = this.hv, c = h.diet; if (h.busy || h.op !== "feed") return; h.busy = true; const here = this.stay();
+    const p = el.querySelector(".food"), r = p.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0], y: c.mouth[1] }), dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2, now = getComputedStyle(p).transform;
+    const right = k === c.want, go = !calm() && p.animate([{ transform: now }, { transform: `translate(${dx}px,${dy}px) scale(${right ? .55 : .8})` }], { duration: 300, easing: "ease-in-out", fill: "forwards" });
     if (go) await go.finished.catch(() => {}); if (!here()) return;
     const act = this.big();
     if (!right) {
-      sound.no(); move(act.firstElementChild, [0, -5, 5, -4, 4, 0].map((d) => ({ translate: `${d}%` })), 520); this.note(`${a.name} doesn't eat ${FOODS[k].n}.`, true);
+      sound.no(); move(act.firstElementChild, [0, -5, 5, -4, 4, 0].map((d) => ({ translate: `${d}%` })), 520); this.note(c.no(k));
       p.style.transform = ""; if (go) { go.cancel(); move(p, [{ transform: `translate(${dx}px,${dy}px) scale(.8)` }, { transform: "none" }], 380); }
       await wait(420); if (here()) h.busy = false; return;
     }
-    p.style.visibility = "hidden"; if (go) go.cancel(); p.style.transform = ""; sound.munch(); this.sprinkle(x, y, 9, [FOODS[k].c, "#fff", FOODS[k].c]);
-    move(act, [1, .94, 1.03, .94, 1.03, .96, 1].map((v) => ({ transform: `scale(${2 - v},${v})` })), 620);
+    p.style.visibility = "hidden"; if (go) go.cancel(); p.style.transform = ""; sound.play("munch"); this.sprinkle(x, y, 9, [c.crumb(k), "#fff", c.crumb(k)]);
+    move(act, [1, .94, 1.03, .94, 1.03, .96, 1].map((v) => ({ transform: c.bowl ? `translateY(${((1 - v) * 60).toFixed(1)}%) rotate(${((1 - v) * 40).toFixed(1)}deg)` : `scale(${2 - v},${v})` })), 620);
     const dot = h.el.querySelectorAll(".fed i")[h.eaten++]; if (dot) { dot.className = "on"; pop(dot); }
     await wait(h.eaten < 3 ? 520 : 700); if (!here()) return;
-    if (h.eaten >= 3) return this.cared("feed");
+    if (h.eaten >= 3) { sound.play("gulp"); return this.cared("feed"); }
     p.style.visibility = ""; pop(p); h.busy = false;
   },
 
@@ -3127,12 +3664,14 @@ Object.assign(Page.prototype, {
       if (h.falls ? Math.abs(mx - x) > W * .15 || my < y - W * .05 : Math.hypot(mx - x, my - y) > W * h.reach) continue;
       any = true; m.run += gone; if (m.run >= W * .1) { m.run = 0; this.rubbed(m); }
     }
-    if (any && performance.now() > (h.noise || 0)) { h.noise = performance.now() + (h.falls ? 420 : 150); if (h.falls) sound.spray(); else sound.scrub(h.beat = (h.beat || 0) + 1); }
+    if (any) this.rubNoise();
   },
+  // The noise of it: a brush goes on for as long as it rubs, a sponge squeaks now and then. The shower is heard while it rains.
+  rubNoise(first) { const h = this.hv; if (h.falls || !h.noise) return; if (h.noise === "brush") sound.keep("brush"); else if (first || performance.now() > (h.next || 0)) { h.next = performance.now() + 210; sound.play(h.noise, { gain: .9 }); } },
   rubbed(m) { const h = this.hv; m.n--; h.rubbed(m); if (!h.busy && h.marks.every((x) => x.n <= 0)) { h.busy = true; h.held = null; h.wand.className = "wand"; clearInterval(h.drops); h.done(); } },
   // The tool itself, tapped: it does the next one by itself.
   do_rub(_, el, e) { if (!e.detail) this.rubNext(); },
-  rubNext() { const h = this.hv, m = h.marks.find((x) => x.n > 0); if (!m || h.busy) return; const [x, y] = this.where(m); this.wandTo(x, h.falls ? y - h.box.getBoundingClientRect().height * .25 : y, 200); if (h.falls) sound.spray(); else sound.scrub(1); if (h.falls) this.rain(); this.rubbed(m); clearTimeout(h.rest); h.rest = setTimeout(() => { if (!h.held && h.wand) h.wand.className = "wand"; }, 900); },
+  rubNext() { const h = this.hv, m = h.marks.find((x) => x.n > 0); if (!m || h.busy) return; const [x, y] = this.where(m); this.wandTo(x, h.falls ? y - h.box.getBoundingClientRect().height * .25 : y, 200); this.rubNoise(true); if (h.falls) this.rain(); this.rubbed(m); clearTimeout(h.rest); h.rest = setTimeout(() => { if (!h.held && h.wand) h.wand.className = "wand"; }, 900); },
 
   grab(e) {
     const h = this.hv; if (!h || h.view !== "care" || h.busy || h.held || e.button > 0 || e.target.closest(".tour,.x")) return;
@@ -3153,7 +3692,7 @@ Object.assign(Page.prototype, {
   drop(e) {
     const h = this.hv, g = h && h.held; if (!g || g.id !== e.pointerId) return; h.held = null;
     if (g.food) {
-      g.el.classList.remove("up"); const p = g.el.querySelector(".food"), c = CARE[h.pet.id], b = h.box.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0] / 200, y: c.mouth[1] / 180 });
+      g.el.classList.remove("up"); const p = g.el.querySelector(".food"), c = h.diet, b = h.box.getBoundingClientRect(), [x, y] = this.where({ x: c.mouth[0], y: c.mouth[1] });
       if (g.far < 12 || Math.hypot(e.clientX - x, e.clientY - y) < b.width * .3 || (e.clientX > b.left && e.clientX < b.right && e.clientY > b.top && e.clientY < b.bottom)) return this.serve(g.food, g.el);
       const from = p.style.transform; p.style.transform = ""; move(p, [{ transform: from }, { transform: "none" }], 260); return;
     }
@@ -3161,50 +3700,75 @@ Object.assign(Page.prototype, {
     if (g.grip && e.type === "pointerup") return this.rubNext();
     h.rest = setTimeout(() => { if (!h.held && h.wand) h.wand.className = "wand"; }, 700);
   },
-  rain() { const h = this.hv; if (calm() || !h.wand) return; const b = h.wand.getBoundingClientRect(), o = h.el.getBoundingClientRect(); for (let i = 0; i < 3; i++) { const d = document.createElement("i"); d.className = "drip"; d.style.cssText = `left:${b.left - o.left + b.width * (.12 + Math.random() * .5)}px;top:${b.top - o.top + b.height * .75}px`; h.el.append(d); d.animate([{ transform: "none", opacity: .95 }, { transform: `translate(-14px,${h.box.offsetHeight * .5}px)`, opacity: .2 }], { duration: 430, easing: "ease-in" }).onfinish = () => d.remove(); } },
+  // Drops fall from the shower. Behind a picture, so that they are only seen around it.
+  rain() { const h = this.hv; sound.keep("shower"); if (calm() || !h.wand) return; const b = h.wand.getBoundingClientRect(), into = h.pet.c ? this.beneath() : h.el, o = into.getBoundingClientRect(); for (let i = 0; i < 3; i++) { const d = document.createElement("i"); d.className = "drip"; d.style.cssText = `left:${b.left - o.left + b.width * (.12 + Math.random() * .5)}px;top:${b.top - o.top + b.height * .75}px`; into.append(d); d.animate([{ transform: "none", opacity: .95 }, { transform: `translate(-14px,${h.box.offsetHeight * .5}px)`, opacity: .2 }], { duration: 430, easing: "ease-in" }).onfinish = () => d.remove(); } },
   rains() { const h = this.hv; clearInterval(h.drops); this.rain(); h.drops = setInterval(() => this.rain(), 75); },
   speck(cls, html, m, holder = this.over()) { const e = document.createElement("i"); e.className = cls; e.innerHTML = html; e.style.cssText = `left:${m.x * 100}%;top:${m.y * 100}%`; holder.append(e); return e; },
 
   // ---------- bath time ----------
   care_wash() {
-    const h = this.hv, a = h.pet, box = h.el.querySelector(".face"); this.visit(); h.op = "wash"; this.mind(""); this.over().innerHTML = "";
-    const marks = places(CARE[a.id].mud).map(([x, y]) => ({ x: x / 200, y: y / 180, n: 3, run: 0 })); for (const m of marks) m.el = this.speck("mud", MUD, m);
-    this.rubbing({ box, marks, tool: SPONGE, name: "Sponge", grip: [.5, .5], reach: .1, falls: false,
-      rubbed: (m) => { m.el.style.opacity = m.n / 3; if (m.n) { if (!m.foam) { m.foam = this.speck("foam", FOAM, { x: m.x + .015, y: m.y - .01 }); m.foam.style.opacity = .9; pop(m.foam.firstElementChild); } else wobble(m.foam.firstElementChild, 12); } else { m.el.remove(); sound.bubble(); pop(m.foam && m.foam.firstElementChild); } },
-      done: () => { this.note("Now rinse off the bubbles.", true); this.rinse(marks); } });
-    this.note(`${a.name} is all muddy! Rub it off.`, true);
+    const h = this.hv, a = h.pet, box = h.el.querySelector(".face"); this.visit(); h.op = "wash"; this.mind(""); this.over().innerHTML = ""; this.dish(false); sound.ahead("foam shake");
+    if (a.c) return this.bath();
+    const marks = mudOf(a).map((m) => ({ ...m, n: 3, run: 0 })); for (const m of marks) m.el = this.speck("mud", MUD, m);
+    this.rubbing({ box, marks, tool: SPONGE, name: "Sponge", grip: [.5, .5], reach: .1, falls: false, noise: "foam",
+      rubbed: (m) => { m.el.style.opacity = m.n / 3; if (m.n) { if (!m.foam) { m.foam = this.speck("foam", FOAM, { x: m.x + .015, y: m.y - .01 }); m.foam.style.opacity = .9; pop(m.foam.firstElementChild); } else wobble(m.foam.firstElementChild, 12); } else { m.el.remove(); sound.play("pop"); pop(m.foam && m.foam.firstElementChild); } },
+      done: () => { this.note("Now rinse off the bubbles."); this.rinse(marks, (m) => { if (m.n) return void (m.foam.style.opacity = .55); const e = m.foam; if (calm()) return e.remove(); e.animate([{ translate: "0 0", opacity: .6 }, { translate: "0 60px", opacity: 0 }], { duration: 420, easing: "ease-in" }).onfinish = () => e.remove(); }, marks.slice(0, 5)); } });
+    this.note(`${a.name} is all muddy! Rub it off.`);
   },
-  rinse(was) {
-    const marks = was.map((m) => ({ x: m.x, y: m.y, n: 2, run: 0, el: m.foam }));
-    this.rubbing({ box: this.hv.box, marks, tool: SHOWER, name: "Shower", grip: [.47, .34], falls: true,
-      rubbed: (m) => { if (m.n) return void (m.el.style.opacity = .55); const e = m.el; if (calm()) return e.remove(); e.animate([{ translate: "0 0", opacity: .6 }, { translate: "0 60px", opacity: 0 }], { duration: 420, easing: "ease-in" }).onfinish = () => e.remove(); },
+  // A picture has its bath in a paddling pool. It is rubbed all over: mud runs off into the water, and foam comes out from behind it
+  // until it is up to its ears. The shower takes the foam off and leaves the water clear. The picture itself is left as it is:
+  // everything is in a layer behind it.
+  bath() {
+    const h = this.hv, a = h.pet, u = this.beneath(); h.el.classList.add("op-wash");
+    u.innerHTML = BATH();
+    const [pool, murk, suds] = u.children, marks = PARTS.map((p, i) => ({ x: p.at[0], y: p.at[1], n: 3, run: 0, foam: [...u.querySelectorAll(`.fo[data-p="${i}"]`)] }));
+    for (const e of [pool, murk]) move(e, [{ transform: "translateY(30%) scale(.6)", opacity: 0 }, { transform: "scale(1.03)", opacity: 1, offset: .7 }, { transform: "none" }], 420); sound.play("splash", { gain: .7 });
+    this.rubbing({ box: h.el.querySelector(".face"), marks, tool: SPONGE, name: "Sponge", grip: [.5, .5], reach: .2, falls: false, noise: "foam",
+      rubbed: (m) => { this.runoff(m); m.foam.forEach((e) => { e.style.transform = `translate(-50%,-50%) scale(${[1, .74, .42][m.n]})`; }); if (!m.n) { sound.play("pop"); m.foam.forEach((e) => wobble(e.firstElementChild, 10)); } },
+      done: () => { this.note("So many bubbles! Now rinse them off."); let left = marks.length * 2; this.rinse(marks, (m) => {
+        m.foam.forEach((e) => { e.style.transform = m.n ? "translate(-50%,-50%) scale(.72)" : `translate(-50%,${Math.round((1 - e.offsetTop / u.offsetHeight) * u.offsetHeight / e.offsetWidth * 100)}%) scale(.4)`; e.style.opacity = m.n ? 1 : 0; });
+        murk.style.opacity = --left / (marks.length * 2); suds.style.opacity = Math.min(1, +suds.style.opacity + .16);
+      }, [[-.07, .2], [1.07, .14], [.5, -.1], [-.1, .62], [1.1, .56]].map(([x, y]) => ({ x, y }))); } });
+    this.note(`${a.name} has been playing in the mud! Rub all over.`);
+  },
+  // Drops of mud fall into the water, more to the side than the part that is being rubbed, so that they can be seen.
+  runoff(m) {
+    if (calm()) return; const u = this.beneath();
+    for (let i = 0; i < 3; i++) {
+      const d = document.createElement("i"), x = m.x * 1.6 - .3 + (Math.random() - .5) * .3, y = m.y + Math.random() * .12; d.className = "drip muck"; d.style.left = x * 100 + "%"; d.style.top = y * 100 + "%"; u.append(d);
+      d.animate([{ transform: "scale(.3)" }, { transform: "none", offset: .3, easing: "ease-in" }, { transform: `translateY(${(1.04 - y) * u.offsetHeight}px)`, opacity: .8 }], { duration: 640 - y * 260, delay: i * 70, fill: "backwards" }).onfinish = () => d.remove();
+    }
+  },
+  // The shower takes the foam off. off says what happens to it at each mark, and shine is where it sparkles afterwards.
+  rinse(was, off, shine) {
+    this.rubbing({ box: this.hv.box, marks: was.map((m) => ({ x: m.x, y: m.y, n: 2, run: 0, foam: m.foam })), tool: SHOWER, name: "Shower", grip: [.47, .34], falls: true, noise: "", rubbed: off,
       done: async () => {
-        const act = this.big(), here = this.stay(); sound.whoosh(); wobble(act, 6); const b = act.getBoundingClientRect(); this.sprinkle(b.left + b.width / 2, b.top + b.height * .4, 16, ["#bfeaf9", "#7fd6f2"], "drip");
-        await wait(420); if (!here()) return; wobble(act, 5); sound.trick(); marks.slice(0, 5).forEach((m, i) => setTimeout(() => here() && this.twinkle(m.x, m.y), i * 110));
-        await wait(600); if (here()) this.cared("wash");
+        const act = this.big(), here = this.stay(), suds = this.beneath().querySelector(".suds"), into = this.hv.pet.c ? this.beneath() : this.hv.el; sound.play("shake"); wobble(act, 6); const b = act.getBoundingClientRect(); this.sprinkle(b.left + b.width / 2, b.top + b.height * .4, 22, ["#bfeaf9", "#7fd6f2"], "drip", into);
+        await wait(420); if (!here()) return; wobble(act, 5); if (suds) suds.style.opacity = 0; sound.trick(); shine.forEach((m, i) => setTimeout(() => here() && this.twinkle(m.x, m.y), i * 110));
+        await wait(700); if (here()) this.cared("wash");
       } });
   },
 
   // ---------- teeth ----------
   care_teeth() {
-    const h = this.hv, a = h.pet, s = BY[a.id], c = coat(s, a.look), m = mouthOf(s); this.visit(); h.op = "teeth"; this.mind(""); h.el.classList.add("op-teeth");
+    const h = this.hv, a = h.pet, m = mouthOf(a), c = m.coat; this.visit(); h.op = "teeth"; this.dish(false); this.mind(""); h.el.classList.add("op-teeth"); sound.ahead("brush gargle");
     const mir = h.el.querySelector(".mirror"); mir.hidden = false; mir.innerHTML = `<div class="glass"><svg viewBox="0 0 400 300" style="--a:${c[0]};--b:${c[1]};--c:${c[2]};--d:${c[3]}" aria-hidden="true">${m.art}</svg><div class="over"></div></div>`; pop(mir.firstElementChild);
     const glass = mir.firstElementChild, over = glass.lastElementChild, teeth = glass.querySelectorAll(".tooth"), marks = m.at.map(([x, y], i) => ({ x: x / 400, y: y / 300, n: 3, run: 0, i })); for (const k of marks) k.el = this.speck("bug", bugPic(k.i), k, over);
-    this.rubbing({ box: glass, marks, tool: BRUSH, name: "Toothbrush", grip: [.27, .22], reach: .085, falls: false, size: 1.55,
+    this.rubbing({ box: glass, marks, tool: BRUSH, name: "Toothbrush", grip: [.27, .22], reach: .085, falls: false, noise: "brush", size: 1.55,
       rubbed: (k) => {
         const t = teeth[k.i], f = t && t.querySelector(".film"); if (f) f.style.opacity = k.n / 3 * .9;
         if (k.n) { if (!k.foam) { k.foam = this.speck("foam", FOAM, { x: k.x, y: k.y + .02 }, over); over.prepend(k.foam); } wobble(k.el.firstElementChild, 14); return; }
         sound.giggle(k.i); const e = k.el, d = k.x < .5 ? -1 : 1; if (calm()) return e.remove();
         e.animate([{ translate: "0 0" }, { translate: `${d * 60}px -90px`, rotate: `${d * 160}deg`, offset: .45, easing: "ease-in" }, { translate: `${d * 150}px 220px`, rotate: `${d * 420}deg`, opacity: 0 }], { duration: 760, easing: "ease-out" }).onfinish = () => e.remove();
       },
-      done: () => { this.note("Now a big rinse.", true); this.gargle(marks, over); } });
-    this.note(CARE[a.id].shine, true, s);
+      done: () => { this.note("Now a big rinse."); this.gargle(marks, over); } });
+    this.note(shineOf(a));
   },
   gargle(marks, over) {
     const h = this.hv; let sipped = false;
-    this.rubbing({ box: h.box, marks: [{ x: .5, y: .62, n: 1, run: 0 }], tool: GLASS, name: "Glass of water", grip: [.5, .4], reach: .45, falls: false, size: .95, rubbed: () => {},
+    this.rubbing({ box: h.box, marks: [{ x: .5, y: .62, n: 1, run: 0 }], tool: GLASS, name: "Glass of water", grip: [.5, .4], reach: .45, falls: false, noise: "", size: .95, rubbed: () => {},
       done: async () => {
-        if (sipped) return; sipped = true; const here = this.stay(); sound.swish(); const w = document.createElement("div"); w.className = "wave"; over.append(w);
+        if (sipped) return; sipped = true; const here = this.stay(); sound.play("gargle"); const w = document.createElement("div"); w.className = "wave"; over.append(w);
         const up = !calm() && w.animate([{ transform: "none" }, { transform: "translateY(-62%) rotate(3deg)", offset: .3 }, { transform: "translateY(-56%) rotate(-3deg)", offset: .5 }, { transform: "translateY(-62%) rotate(3deg)", offset: .7 }, { transform: "none" }], { duration: 1300, easing: "ease-in-out" });
         await wait(560); marks.forEach((k) => k.foam && k.foam.remove()); if (up) await up.finished.catch(() => {}); w.remove(); if (!here()) return;
         sound.trick(); marks.forEach((k, i) => setTimeout(() => here() && this.twinkle(k.x, k.y, over), i * 80)); await wait(marks.length * 80 + 350);
@@ -3214,35 +3778,35 @@ Object.assign(Page.prototype, {
 
   // ---------- all done ----------
   async cared(op) {
-    const h = this.hv, st = this.st, a = h.pet, s = BY[a.id], c = CARE[a.id], w = st.wishes.find((x) => x.a.uid === a.uid && x.op === op && !x.done), own = st.own(op), n = w ? (own.done ? 2 : 1) : 0, here = this.stay();
+    const h = this.hv, st = this.st, side = h.side, a = h.pet, w = side.wishes.find((x) => x.a.uid === a.uid && x.op === op && !x.done), own = st.own(op), n = w ? (own.done ? 2 : 1) : 0, here = this.stay();
     h.busy = true; h.tool = null; this.bench(""); this.mind(n ? `<span style="color:#ee4058;width:1.3em">${heartPic}</span>` : "");
     const act = this.big(); for (const i of [0, 1]) setTimeout(() => here() && hop(act, act.offsetHeight * .12), i * 480);
-    sound.heart(); setTimeout(() => here() && sound.voice(s, 1.06), 380); this.party(false);
-    const more = own.done && n ? " You did yours today too, so that's two hearts!" : op === "teeth" && own.any && !own.done ? " Now it's your turn to brush!" : "", t = { feed: `Yum! ${c.say}`, wash: "All clean! Thank you.", teeth: "So shiny! Thank you." }[op] + more;
-    this.note(t, true, s);
-    const plate = h.el.querySelector(".plate"), saved = n ? st.ask("care", { id: a.uid, note: op, stars: n }) : null;
+    sound.heart(); setTimeout(() => here() && cry(a, 1.06), 380); this.party(false);
+    const more = own.done && n ? " You did yours today too, so that's two hearts!" : op === "teeth" && own.any && !own.done ? " Now it's your turn to brush!" : "", t = { feed: dietOf(a).yum, wash: "All clean! Thank you.", teeth: "So shiny! Thank you." }[op] + more;
+    this.note(t);
+    const plate = h.el.querySelector(".plate"), saved = n ? side.ask("care", { id: a.uid, note: op, stars: n }) : null;
     if (n) { const r = await Promise.all([saved, flyStars(this.layer(), h.el.querySelector(".think"), plate, n, () => {}, heartPic)]); if (!r[0].ok) this.toast(r[0].message); if (!here()) return; if (r[0].ok) { this.put(plate, this.careName({ ...a, hearts: a.hearts + n })); pop(plate.querySelector(".ph")); } }
-    await wait(1700); for (let i = 0; i < 65 && here() && talk.busy; i++) await wait(100);
+    await wait(more ? 3200 : 2100);
     if (!here()) return; // gone somewhere else in the meantime
     if (n) this.homeAgain(a, n); else this.benchTools();
   },
   // Back to the land, where the hearts go into the row at the top.
   async homeAgain(a, n) {
-    const h = this.hv, st = this.st; h.wait = n; this.landView(); const here = this.stay(); await wait(350); if (!here()) { h.wait = 0; return; }
+    const h = this.hv, side = h.side; h.wait = n; this.landView(); const here = this.stay(); await wait(350); if (!here()) { h.wait = 0; return; }
     const e = this.petEl(a.uid); if (!e) { h.wait = 0; return this.drawHaven(); } hop(e, 18);
     await flyStars(this.layer(), e, h.el.querySelector(".meter"), n, () => { h.wait = Math.max(0, h.wait - 1); if (!here()) return; this.drawHaven(); hop(h.el.querySelector(".meter"), 6); }, heartPic);
     h.wait = 0; await wait(n * 110 + 200); if (!here()) return; this.drawHaven();
-    const g = st.garden, all = st.wishes.every((w) => w.done);
+    const g = side.gifts, all = side.wishes.every((w) => w.done);
     if (all) { sound.tada(); this.party(true); h.el.querySelectorAll(".pet .an").forEach((x, i) => setTimeout(() => hop(x, 22), i * 60)); }
-    if (g.gifts) { setTimeout(() => here() && wobble(h.el.querySelector(".meter .gf"), 10), 300); this.note(`${all ? "Everyone is happy! And look" : "Look"}, a present for the sanctuary. Tap it!`, true); }
-    else if (all) this.note(`Everyone is happy today. Well done, ${this.cfg.child}!`, true);
-    else { const next = st.wishes.find((w) => !w.done); this.note(`${next.a.name} would like something too.`, true); }
+    if (g.n) { setTimeout(() => here() && wobble(h.el.querySelector(".meter .gf"), 10), 300); this.note(`${all ? "Everyone is happy! And look" : "Look"}, a present for the sanctuary. Tap it!`); }
+    else if (all) this.note(`Everyone is happy today. Well done, ${this.cfg.child}!`);
+    else { const next = side.wishes.find((w) => !w.done); this.note(`${next.a.name} would like something too.`); }
   },
 });
 
 // ---------- how to play ----------
-// Two short lessons in pictures, one for looking after the animals and one for battles. In each step a hand
-// shows what to do while one slow line says it. A step plays three times and then keeps still.
+// Short lessons in pictures: one for looking after the animals, one for the shore and one for battles. In each step a
+// hand shows what to do, with one line under it. A step plays three times and then keeps still.
 const put = (x, y, w, html, cls = "") => `<div class="${cls}" style="left:${x}%;top:${y}%;width:${w}%">${html}</div>`;
 const hand = (x, y) => put(x, y, 11, HAND, "hd");
 const heartsRow = (n, w = 4.6) => `<div style="display:flex;gap:4%;color:#ee4058">${Array.from({ length: n }, () => `<i class="hh" style="display:block;flex:1">${heartPic}</i>`).join("")}</div>`;
@@ -3256,26 +3820,49 @@ function glide(ts, el, stops, ms) {
 }
 const TOURS = {
   care: (p) => {
-    const a = p.st.buddy, s = BY[a.id], c = CARE[a.id], k = coat(s, a.look), me = pic(a.id, a.look), m = mouthOf(s), w = 46, x0 = 14, y0 = 14, H = w * .9 * 16 / 9, head = [x0 + s.hat[0] / 200 * w, y0 + s.hat[1] / 180 * H], mouth = [x0 + c.mouth[0] / 200 * w, y0 + c.mouth[1] / 180 * H];
+    const a = p.st.buddy, s = BY[a.id], c = CARE[a.id], k = coat(s, a.look), me = pic(a.id, a.look), m = mouthOf(a), w = 46, x0 = 14, y0 = 14, H = w * .9 * 16 / 9, head = [x0 + s.hat[0] / 200 * w, y0 + s.hat[1] / 180 * H], mouth = [x0 + c.mouth[0] / 200 * w, y0 + c.mouth[1] / 180 * H];
     const foods = [c.no.split(" ")[0], c.eats, c.no.split(" ")[1]], mud = places(c.mud).slice(0, 5);
     return [
       { say: "This is where your animals live. Tap a thought bubble to see what they would like.", art: put(x0 - 6, y0 + 4, w, me) + put(58, 7, 16, thought(foodPic(c.eats)), "th1") + hand(82, 76),
         film: async (ts, $) => { const to = [66 - 82, 28 - 76]; await glide(ts, $(".hd"), [[0, 0], [...to, 1, .6], [...to, .84, .75], [...to, 1]], 1900); hop($(".th1"), 10); hop($(".an"), 14); await wait(900); } },
       { say: "Give them the food in the bubble. Drag it, or just tap it.", art: put(4, y0 + 4, w, me) + put(52, 6, 14, thought(foodPic(c.eats))) + foods.map((_, i) => put(56 + i * 14.5, 66, 12.5, tile())).join("") + foods.map((f, i) => put(57.3 + i * 14.5, 68.4, 9.9, foodPic(f), "f" + i)).join("") + hand(76, 82),
         film: async (ts, $) => { const to = [mouth[0] - 10 - 76.8, mouth[1] + 4 - 77]; $(".f1").style.opacity = 1; await glide(ts, $(".hd"), [[0, 0], [-2, -4, .85]], 700); await Promise.all([glide(ts, $(".hd"), [[-2, -4, .85], [to[0] - 1, to[1] + 2, .85]], 1300), glide(ts, $(".f1"), [[0, 0], [to[0], to[1], .8]], 1300)]); $(".f1").style.opacity = 0; hop($(".an"), 10); await wait(900); glide(ts, $(".f1"), [[0, 0], [0, 0]], 1); $(".f1").style.opacity = 1; await wait(200); } },
-      { say: "Rub off the mud with the sponge. Then rinse with the shower.", art: put(26, y0, w, me) + mud.map(([x, y], i) => put(26 + (x - 14) / 200 * w, y0 + (y - 14) / 180 * H, 7, MUD, "m" + i) + put(26 + (x - 17) / 200 * w, y0 + (y - 17) / 180 * H, 8.4, FOAM, "o" + i)).join("") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "sh") + hand(82, 60),
+      { say: "Rub off the mud with the sponge. Then rinse with the shower.", art: put(26, y0, w, me) + mud.map(([x, y], i) => put(26 + (x - 14) / 200 * w, y0 + (y - 14) / 180 * H, 7, MUD, "m" + i) + put(26 + (x - 17) / 200 * w, y0 + (y - 17) / 180 * H, 8.4, FOAM, "late o" + i)).join("") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "rain") + hand(82, 60),
         film: async (ts, $) => {
-          const go = mud.map(([x, y]) => [26 + x / 200 * w - 83, y0 + y / 180 * H - 52]), show = (q, v) => { const e = $(q); if (e) e.style.opacity = v; }; mud.forEach((_, i) => { show(".m" + i, 1); show(".o" + i, 0); }); show(".sp", 1); show(".sh", 0);
+          const go = mud.map(([x, y]) => [26 + x / 200 * w - 83, y0 + y / 180 * H - 52]), show = (q, v) => { const e = $(q); if (e) e.style.opacity = v; }; mud.forEach((_, i) => { show(".m" + i, 1); show(".o" + i, 0); }); show(".sp", 1); show(".rain", 0);
           const stops = [[0, 0], ...go.flatMap(([x, y]) => [[x - 3, y], [x + 3, y - 2], [x, y]]), [0, 0]]; go.forEach((_, i) => setTimeout(() => { show(".m" + i, 0); show(".o" + i, .9); if ($(".o" + i)) pop($(".o" + i)); }, 3400 * ((i * 3 + 3) / (stops.length - 1))));
           await Promise.all([glide(ts, $(".sp"), stops, 3400), glide(ts, $(".hd"), stops, 3400)]); await wait(300);
-          show(".sp", 0); show(".sh", 1); const by = [...mud.keys()].sort((a, b) => mud[a][0] - mud[b][0]), rinse = [[0, 0], [26 + w * .8 - 84, -20], [26 + w * .1 - 84, -20], [0, 0]]; by.reverse().forEach((i, n) => setTimeout(() => { const e = $(".o" + i); if (e && e.style.opacity > 0) { move(e, [{ transform: "none", opacity: .9 }, { transform: "translateY(26px)", opacity: 0 }], 380); e.style.opacity = 0; } }, 900 + n * 260));
-          await Promise.all([glide(ts, $(".sh"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(700); } },
-      { say: BIRDY.includes(c.smile) ? "Polish the beak until it shines. Birds have no teeth!" : "Brush every tooth until it shines.", art: `<div style="left:20%;top:9%;width:60%;height:80%;border-radius:9%/12%;overflow:hidden;border:1.2cqw solid #9adcf5"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;--a:${k[0]};--b:${k[1]};--c:${k[2]};--d:${k[3]}" aria-hidden="true">${m.art}</svg></div>` + m.at.map(([x, y], i) => put(21.2 + x / 400 * 57.6 - 3.4, 11.1 + y / 300 * 75.8 - 6, 6.8, bugPic(i), "g" + i)).join("") + put(80, 50, 17, tool(BRUSH), "br"),
+          show(".sp", 0); show(".rain", 1); const by = [...mud.keys()].sort((a, b) => mud[a][0] - mud[b][0]), rinse = [[0, 0], [26 + w * .8 - 84, -20], [26 + w * .1 - 84, -20], [0, 0]]; by.reverse().forEach((i, n) => setTimeout(() => { const e = $(".o" + i); if (e && e.style.opacity > 0) { move(e, [{ transform: "none", opacity: .9 }, { transform: "translateY(26px)", opacity: 0 }], 380); e.style.opacity = 0; } }, 900 + n * 260));
+          await Promise.all([glide(ts, $(".rain"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(700); } },
+      { say: beaky(a) ? "Polish the beak until it shines. Birds have no teeth!" : "Brush every tooth until it shines.", art: `<div style="left:20%;top:9%;width:60%;height:80%;border-radius:9%/12%;overflow:hidden;border:1.2cqw solid #9adcf5"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;--a:${k[0]};--b:${k[1]};--c:${k[2]};--d:${k[3]}" aria-hidden="true">${m.art}</svg></div>` + m.at.map(([x, y], i) => put(21.2 + x / 400 * 57.6 - 3.4, 11.1 + y / 300 * 75.8 - 6, 6.8, bugPic(i), "g" + i)).join("") + put(80, 50, 17, tool(BRUSH), "br"),
         film: async (ts, $) => {
           const all = ts.querySelectorAll(".film"), at = m.at.map(([x, y]) => [21.2 + x / 400 * 57.6 - 84.5, 11.1 + y / 300 * 75.8 - 57]), stops = [[0, 0], ...at.flatMap(([x, y]) => [[x - 1.5, y + 1], [x + 1.5, y]]), [0, 0]]; all.forEach((f) => { f.style.opacity = .9; }); m.at.forEach((_, i) => { $(".g" + i).style.opacity = 1; });
           m.at.forEach((_, i) => setTimeout(() => { const e = $(".g" + i); if (!e) return; move(e, [{ transform: "none", opacity: 1 }, { transform: `translate(${i % 2 ? 30 : -30}px,-40px) rotate(120deg)`, opacity: 0 }], 420); e.style.opacity = 0; if (all[i]) all[i].style.opacity = 0; }, 3600 * ((i * 2 + 2) / (stops.length - 1))));
           await glide(ts, $(".br"), stops, 3600); await wait(900); } },
-      { say: "Happy animals give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 10, 44, heartsRow(p.cfg.gift_every)) + put(52, 3, 15, GIFT, "gi") + put(7, 34, 34, me) + put(48, 28, 36, thingPic("apple"), "tr") + hand(84, 78),
+      { say: "Happy animals give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 10, 44, heartsRow(p.cfg.gift_every), "unlit") + put(52, 3, 15, GIFT, "gi") + put(7, 34, 34, me) + put(48, 28, 36, thingPic("apple"), "late tr") + hand(84, 78),
+        film: async (ts, $) => {
+          const hs = [...ts.querySelectorAll(".hh")]; hs.forEach((e) => { e.style.opacity = .2; }); $(".tr").style.opacity = 0;
+          hop($(".an"), 16); for (const e of hs) { e.style.opacity = 1; pop(e); await wait(230); } wobble($(".gi"), 12); await glide(ts, $(".hd"), [[0, 0], [58 - 84, 20 - 78, 1, .7], [58 - 84, 20 - 78, .82, .85], [58 - 84, 20 - 78]], 1500);
+          const t = $(".tr"); if (!t) return; t.style.opacity = 1; hop($(".an"), 14); move(t.firstElementChild, [{ transform: "scale(.1)" }, { transform: "scale(1.12,.92)", offset: .6 }, { transform: "none" }], 560); await wait(1300); } },
+    ];
+  },
+  shore: (p) => {
+    const side = p.st.sides.album, a = side.list[side.list.length - 1], d = dietOf(a), me = faceOf(a), w = 32, x0 = 12, y0 = 22, H = w * 16 / 9, name = p.al.name;
+    const foods = [d.other[0], d.want, d.other[3]], W = 34, X = 28, Y = 13, h2 = W * 16 / 9;
+    return [
+      { say: `This is where your ${name} live. Tap a thought bubble to see what they would like.`, art: put(x0, y0, w, me) + put(48, 6, 16, thought(d.pic(d.want)), "th1") + hand(82, 76),
+        film: async (ts, $) => { const to = [56 - 82, 28 - 76]; await glide(ts, $(".hd"), [[0, 0], [...to, 1, .6], [...to, .84, .75], [...to, 1]], 1900); hop($(".th1"), 10); hop($(".an"), 14); await wait(900); } },
+      { say: "Find the fruit in the bubble, and put it in the bowl.", art: put(x0, y0 - 8, w, me) + put(x0 + w / 2 - 10, y0 + H - 7, 20, DISH) + put(45, 4, 14, thought(d.pic(d.want))) + foods.map((_, i) => put(56 + i * 14.5, 66, 12.5, tile())).join("") + foods.map((f, i) => put(57.3 + i * 14.5, 68.4, 9.9, d.pic(f), "f" + i)).join("") + hand(76, 82),
+        film: async (ts, $) => { const to = [x0 + w / 2 - 5 - 71.8, y0 + H - 13 - 68.4]; $(".f1").style.opacity = 1; await glide(ts, $(".hd"), [[0, 0], [-2, -4, .85]], 700); await Promise.all([glide(ts, $(".hd"), [[-2, -4, .85], [to[0] - 1, to[1] + 2, .85]], 1300), glide(ts, $(".f1"), [[0, 0], [to[0], to[1], .8]], 1300)]); $(".f1").style.opacity = 0; hop($(".an"), 10); await wait(900); glide(ts, $(".f1"), [[0, 0], [0, 0]], 1); $(".f1").style.opacity = 1; await wait(200); } },
+      { say: "Bath time! Rub all over with the sponge. Then rinse off the bubbles.", art: put(X, Y, W, `<div class="beneath">${BATH()}</div><div style="position:relative">${me}</div>`, "tub") + put(76, 40, 14, tool(SPONGE), "sp") + put(76, 34, 17, tool(SHOWER), "rain") + hand(82, 60),
+        film: async (ts, $) => {
+          const go = [2, 1, 0, 3, 4, 5, 7, 6], at = go.map((i) => [X + PARTS[i].at[0] * W - 83, Y + PARTS[i].at[1] * h2 - 52]), show = (q, v) => { const e = $(q); if (e) e.style.opacity = v; }, all = (i, q) => ts.querySelectorAll(`${q}[data-p="${i}"]`), big = (e, k) => { e.style.transform = `translate(-50%,-50%) scale(${k})`; };
+          PARTS.forEach((_, i) => all(i, ".fo").forEach((e) => { e.style.opacity = 1; big(e, 0); })); show(".murk", 1); show(".sp", 1); show(".rain", 0);
+          const stops = [[0, 0], ...at.flatMap(([x, y]) => [[x - 2, y], [x + 2, y - 1]]), [0, 0]]; go.forEach((i, n) => setTimeout(() => all(i, ".fo").forEach((e) => big(e, 1)), 3800 * ((n * 2 + 2) / (stops.length - 1))));
+          await Promise.all([glide(ts, $(".sp"), stops, 3800), glide(ts, $(".hd"), stops, 3800)]); await wait(300);
+          show(".sp", 0); show(".rain", 1); const rinse = [[0, 0], [X + W * .9 - 84, -30], [X + W * .1 - 84, -30], [0, 0]]; [5, 2, 7, 1, 4, 6, 0, 3].forEach((i, n) => setTimeout(() => { all(i, ".fo").forEach((e) => { e.style.opacity = 0; big(e, .5); }); show(".murk", 1 - (n + 1) / 8); }, 700 + n * 180));
+          await Promise.all([glide(ts, $(".rain"), rinse, 2600), glide(ts, $(".hd"), rinse, 2600)]); hop($(".an"), 12); await wait(900); } },
+      { say: "Happy ones give you hearts. Hearts turn into presents for the sanctuary!", art: put(5, 8, 44, heartsRow(p.cfg.gift_every), "unlit") + put(52, 3, 15, GIFT, "gi") + put(10, 34, 28, me) + put(48, 28, 36, thingPic(side.first[0]), "late tr") + hand(84, 78),
         film: async (ts, $) => {
           const hs = [...ts.querySelectorAll(".hh")]; hs.forEach((e) => { e.style.opacity = .2; }); $(".tr").style.opacity = 0;
           hop($(".an"), 16); for (const e of hs) { e.style.opacity = 1; pop(e); await wait(230); } wobble($(".gi"), 12); await glide(ts, $(".hd"), [[0, 0], [58 - 84, 20 - 78, 1, .7], [58 - 84, 20 - 78, .82, .85], [58 - 84, 20 - 78]], 1500);
@@ -3283,21 +3870,21 @@ const TOURS = {
     ];
   },
   battle: (p) => {
-    const a = p.st.buddy, f = p.arena ? p.arena.foe : { id: "kiwi", look: 0 }, me = put(5, 24, 36, pic(a.id, a.look), "me1"), it = put(59, 24, 36, `<div style="transform:scaleX(-1)">${pic(f.id, f.look)}</div>`, "it1");
+    const g = p.arena, side = g.side, f = g.foe, own = [...side.list].reverse(), a = side.cardy ? own.find((x) => x.id !== f.id) || own[0] : p.st.buddy, wide = side.cardy ? 28 : 36, turned = (t) => (f.c ? t : `<div style="transform:scaleX(-1)">${t}</div>`), me = put(side.cardy ? 9 : 5, 24, wide, faceOf(a), "me1"), it = put(side.cardy ? 63 : 59, 24, wide, turned(faceOf(f)), "it1"), high = put(8, 8, wide - 4, faceOf(a), "me1") + put(side.cardy ? 63 : 59, 8, wide - 4, turned(faceOf(f)), "it1"); // higher up, with room for buttons under them
     const big = (m, x, y, w = 13, cls = "") => put(x, y, w, `<div style="aspect-ratio:1;border-radius:26%;background:${MOVES[m].c[0]};color:#fff;display:grid;place-items:center;box-shadow:0 4px 0 ${MOVES[m].c[1]}"><div style="width:70%">${moveIcon(m)}</div></div>`, cls);
     const strong = put(47, 5, 14, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1), "th1");
     return [
       { say: "It's only a game, and nobody gets hurt. When the hearts run out, it's time for a nap.", art: me + it + put(12, 8, 22, heartsRow(5)) + put(66, 8, 22, heartsRow(5), "h2"),
         film: async (ts, $) => {
           const hs = [...ts.querySelectorAll(".h2 .hh")], eyes = (nap) => { const o = $(".it1 .eo"), c = $(".it1 .ec"); if (o && c) { o.style.display = nap ? "none" : ""; c.style.display = nap ? "block" : ""; } }; hs.forEach((e) => { e.style.opacity = 1; }); eyes(false); $(".it1").style.transform = ""; await wait(500);
-          for (const e of hs.reverse()) { hop($(".me1"), 8); move(e, [{ transform: "scale(1.8)" }, { transform: "none" }], 260); e.style.opacity = .2; await wait(420); } eyes(true); const n = $(".it1"); if (n) { n.style.transformOrigin = "50% 95%"; n.style.transition = "transform .5s"; n.style.transform = "scale(1.05,.86)"; } await wait(1700); } },
+          for (const e of hs.reverse()) { hop($(".me1"), 8); move(e, [{ transform: "scale(1.8)" }, { transform: "none" }], 260); e.style.opacity = .2; await wait(420); } eyes(true); const n = $(".it1"); if (n) { n.style.transformOrigin = "50% 95%"; n.style.transition = "transform .5s"; n.style.transform = f.c ? "rotate(9deg)" : "scale(1.05,.86)"; } await wait(1700); } },
       { say: "The bubble shows what the visitor is going to do.", art: me + it + strong + hand(78, 78),
         film: async (ts, $) => { pop($(".th1")); await wait(300); await glide(ts, $(".hd"), [[0, 0], [54 - 78, 28 - 78, 1, .65], [54 - 78, 28 - 78, .86, .8], [54 - 78, 28 - 78]], 1700); hop($(".th1"), 10); await wait(900); } },
       { say: "Fast beats strong. Clever beats fast. Strong beats clever.", art: [1, 2, 0].map((m, i) => big(m, 22, 6 + i * 31, 14, "a" + i) + put(41, 15 + i * 31, 18, `<div style="text-align:center;font-weight:700;font-size:4.4cqw;color:#21382f;background:rgba(255,255,255,.88);border-radius:99px">beats</div>`) + big(beatenMove(m), 64, 6 + i * 31, 14, "b" + i)).join(""),
         film: async (ts, $) => { for (const i of [0, 1, 2]) { const x = $(".a" + i), y = $(".b" + i); if (!x) return; hop(x, 14); await wait(420); move(y, [{ transform: "none" }, { transform: "rotate(-14deg) scale(.7)", opacity: .45, offset: .5 }, { transform: "none", opacity: 1 }], 1100); await wait(1500); } } },
-      { say: "So press the one that beats it!", art: put(59, 8, 32, `<div style="transform:scaleX(-1)">${pic(f.id, f.look)}</div>`, "it1") + put(46, 5, 13, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1)) + put(8, 8, 32, pic(a.id, a.look), "me1") + [0, 1, 2].map((m) => big(m, 22 + m * 21, 68, 14, "k" + m)).join("") + hand(82, 84),
+      { say: "So press the one that beats it!", art: high + put(46, 5, 13, thought(`<div style="border-radius:26%;background:${MOVES[0].c[0]};color:#fff">${moveIcon(0)}</div>`, -1)) + [0, 1, 2].map((m) => big(m, 22 + m * 21, 68, 14, "k" + m)).join("") + hand(82, 84),
         film: async (ts, $) => { await glide(ts, $(".hd"), [[0, 0], [48 - 82, 80 - 84, 1, .7], [48 - 82, 80 - 84, .82, .85], [48 - 82, 80 - 84]], 1600); hop($(".k1"), 10); glide(ts, $(".me1"), [[0, 0], [22, 0, 1.04, .45], [16, 0, 1, .55], [0, 0]], 1100); await wait(480); shake($(".it1")); await wait(1500); } },
-      { say: "After three turns your special lights up. It always works!", art: me + it + put(38, 66, 24, `<div class="sp1" style="border-radius:20px;background:rgba(255,255,255,.7);padding:6% 10%;display:grid;gap:8px;justify-items:center;color:#3b2a00;box-shadow:0 4px 0 rgba(20,50,30,.2)"><div style="width:44%">${kindIcon(BY[a.id].t).replace("<svg ", '<svg style="width:100%;height:auto" ')}</div><span class="pips">${"<i></i>".repeat(3)}</span></div>`) + hand(80, 82),
+      { say: "After three turns your special lights up. It always works!", art: high + put(38, 66, 24, `<div class="sp1" style="border-radius:20px;background:rgba(255,255,255,.7);padding:6% 10%;display:grid;gap:8px;justify-items:center;color:#3b2a00;box-shadow:0 4px 0 rgba(20,50,30,.2)"><div style="width:44%">${kindIcon(spOf(a).kind).replace("<svg ", '<svg style="width:100%;height:auto" ')}</div><span class="pips">${"<i></i>".repeat(3)}</span></div>`) + hand(80, 82),
         film: async (ts, $) => { const b = $(".sp1"), d = [...ts.querySelectorAll(".pips i")]; b.style.background = "rgba(255,255,255,.7)"; d.forEach((i) => { i.style.background = ""; }); for (const i of d) { await wait(420); i.style.background = "#b8660a"; pop(i); } b.style.background = "linear-gradient(#ffe07a,#ffb62e)"; wobble(b, 4); await glide(ts, $(".hd"), [[0, 0], [52 - 80, 82 - 82, 1, .7], [52 - 80, 82 - 82, .82, .85], [52 - 80, 82 - 82]], 1400); hop($(".me1"), 16); shake($(".it1")); await wait(1300); } },
     ];
   },
@@ -3305,89 +3892,99 @@ const TOURS = {
 
 Object.assign(Page.prototype, {
   do_tour(name) {
-    const box = name === "care" ? this.hv && this.hv.el : this.arena && this.arena.d.querySelector(".ring"); if (!box || this.touring) return;
+    const box = name !== "battle" ? this.hv && this.hv.el : this.arena && this.arena.d.querySelector(".ring"); if (!box || this.touring) return;
     const t = this.touring = { name, steps: TOURS[name](this), i: 0, el: document.createElement("div") };
     t.el.className = "tour"; t.el.innerHTML = `<div class="tc"><button class="x" data-a="tourend" aria-label="Close">${ic("x")}</button><div class="ts"></div><p role="status"></p><div class="tn"><button class="btn" data-a="tourstep:-1" aria-label="Back">${ic("back")}</button><div class="dots">${t.steps.map(() => "<i></i>").join("")}</div><button class="btn go" data-a="tourstep:1"></button></div></div>`;
     box.append(t.el); pop(t.el.firstElementChild); this.tourShow();
   },
   async tourShow() {
-    const t = this.touring, s = t.steps[t.i], n = t.turn = (t.turn || 0) + 1, last = t.i === t.steps.length - 1, ts = t.el.querySelector(".ts"), $ = (q) => ts.querySelector(q), live = () => this.touring === t && t.turn === n && t.el.isConnected;
+    const t = this.touring, s = t.steps[t.i], n = t.turn = (t.turn || 0) + 1, last = t.i === t.steps.length - 1, ts = t.el.querySelector(".ts"), live = () => this.touring === t && t.turn === n && t.el.isConnected, $ = (q) => (live() ? ts.querySelector(q) : null); // a film that has been left finds nothing to move in the next step
     ts.innerHTML = s.art; t.el.querySelector("p").textContent = s.say; t.el.querySelectorAll(".dots i").forEach((d, i) => d.classList.toggle("f", i <= t.i));
     const [back, , go] = t.el.querySelector(".tn").children; back.style.visibility = t.i ? "" : "hidden"; go.innerHTML = last ? ic("ok") : ic("back").replace("<svg ", '<svg style="transform:scaleX(-1)" '); go.setAttribute("aria-label", last ? "Let's play" : "Next");
-    say(s.say);
     for (let i = 0; i < 3; i++) { await wait(450); if (!live()) return; try { await s.film(ts, $); } catch (e) { if (live()) console.warn("animal-stars", e); return; } if (!live()) return; }
     hop(go, 10);
   },
   do_tourstep(d) { const t = this.touring; if (!t) return; sound.tap(); t.i += +d; if (t.i >= t.steps.length) return this.do_tourend(); t.i = Math.max(0, t.i); this.tourShow(); },
   do_tourend() {
-    const t = this.touring; if (!t) return; this.touring = null; talk.stop(); memo.set("tour/" + t.name, "1"); t.el.remove();
-    if (t.name === "care" && this.hv && this.hv.view === "land") this.greet(); else if (t.name === "battle" && this.arena) this.pickView(true);
+    const t = this.touring; if (!t) return; this.touring = null; memo.set("tour/" + t.name, "1"); t.el.remove();
+    if (t.name !== "battle") { if (this.hv && this.hv.view === "land") this.greet(); } else if (this.arena) this.pickView(true);
   },
 });
 
 Object.assign(Page.prototype, {
   // ---------- the album ----------
-  // The list is fetched once. Until it is here, or if the album's to-do list is missing, the page goes on without an album.
+  // The list is fetched once. If it won't come, or if the album's to-do list is missing, the page goes on without an album.
   loadAlbum() {
-    const c = this.cfg.album; this.al = null; if (!c) return;
-    albumFrom(c.list, this.cfg.seed || this.cfg.prefix).then((al) => { if (this.cfg.album === c) { this.al = al; this.changed(); } }).catch((e) => console.warn("animal-stars", "the album's list won't load", e));
+    const c = this.cfg.album, had = (al) => { if (this.cfg.album !== c) return; this.al = this.st.al = al; this.changed(); }; if (!c) { this.al = this.st.al = null; return; }
+    this.al = undefined; this.st.al = null;
+    albumFrom(c.list, this.cfg.seed || this.cfg.prefix, c.size).then(had).catch((e) => { console.warn("animal-stars", "the album's list won't load", e); had(null); });
   },
+  // The album's tile on the page, for an album that is not a sanctuary.
   drawTile() {
-    const st = this.st, al = this.al, on = !!(al && st.got.album && st.h.states[st.id.album]), p = on ? st.pack(al) : null, all = this.root.querySelectorAll(".atile");
-    const html = on ? `<span class="dp">${PACKET(p.next ? p.next.r : 1)}${p.waiting > 1 ? `<i class="waitn">${p.waiting}</i>` : ""}</span><span class="dt"><b>${esc(al.name)}</b>${p.ready || !p.next ? "" : `<span class="bar"><i style="transform:scaleX(${p.part})"></i></span>`}<small>${p.ready ? "Open a packet!" : p.next ? `${p.left} ${STAR} to a packet` : "You found them all!"}</small></span><span class="dn">${st.album.length} of ${al.cards.length}</span>` : "";
-    const more = on && this.packs != null && p.waiting > this.packs; if (on) this.packs = p.waiting;
-    all.forEach((e) => { e.hidden = !on; e.classList.toggle("hot", !!(p && p.ready)); if (more) setTimeout(() => wobble(e, 3), 900); e.setAttribute("aria-label", on ? `${al.name}. ${p.ready ? plural(p.waiting, "packet") + " to open" : `${st.album.length} of ${al.cards.length} found`}` : ""); this.put(e, html); });
-    if (this.bookOf && on) this.redrawAlbum();
+    const st = this.st, al = this.al, on = st.hasAlbum && !st.two;
+    const html = on ? `<span class="dp">${PACKET(3)}</span><span class="dt"><b>${esc(al.name)}</b><small>${st.album.length ? "Have a look" : "Swap stars for a pack"}</small></span><span class="dn">${st.album.length} of ${al.cards.length}</span>` : "";
+    this.root.querySelectorAll(".atile").forEach((e) => { e.hidden = !on; e.setAttribute("aria-label", on ? `${al.name}. ${st.album.length} of ${al.cards.length} found` : ""); this.put(e, html); });
+    if (this.bookOf && st.hasAlbum) this.redrawAlbum();
   },
-  do_tile() { sound.tap(); if (this.st.pack(this.al).ready) this.openPacket(); else this.openAlbum(); },
+  do_tile() { sound.tap(); this.openAlbum(); },
 
-  // ---------- opening a packet ----------
-  openPacket() {
-    const p = this.st.pack(this.al); if (!p.ready || this.packing) return;
-    const me = this.packing = { ...p, taps: 0 }; sound.star(1);
-    // The picture is asked for now, so that it is there when the packet opens.
-    const src = /src="([^"]+)"/.exec(photo(this.al, p.next, true)); if (src) { const i = new Image(); i.referrerPolicy = "no-referrer"; i.src = src[1].replace(/&amp;/g, "&"); }
-    this.dialog(`<div class="hatch unpack"><div class="say">Tap the packet!</div><button class="packbox" data-a="rip" aria-label="Tap the packet">${PACKET(p.next.r)}</button><div class="names"><button class="chip" data-a="album">${ic("book")}My album</button></div></div>`, "clear", () => { if (this.packing === me) this.packing = null; });
+  // ---------- opening a pack ----------
+  // The stars have been used and the cards have been written down. Three taps tear the pack open. Then they lie face down,
+  // and are turned over one at a time.
+  openPacket(p) {
+    const me = this.packing = { ...p, taps: 0, up: 0 }; sound.star(1);
+    // The pictures are asked for now, so that they are there when the cards are turned over.
+    for (const c of p.cards) { const src = /src="([^"]+)"/.exec(photo(this.al, c)); if (src) { const i = new Image(); i.referrerPolicy = "no-referrer"; i.src = src[1].replace(/&amp;/g, "&"); } }
+    this.dialog(`<div class="hatch unpack"><div class="say">Tap the pack!</div><button class="packbox" data-a="rip" aria-label="Tap the pack">${PACKET(p.best)}</button></div>`, "clear packs", () => { if (this.packing === me) this.packing = null; this.st.tell(); if (!me.gone) this.unpacked(me); });
     wobble(this.top().querySelector(".packbox"), 7);
   },
   async do_rip(_, el) {
     const g = this.packing; if (!g || g.taps >= 3) return;
-    g.taps++; sound.rip(); el.innerHTML = PACKET(g.next.r, g.taps); wobble(el, 4 + g.taps * 2);
+    g.taps++; sound.rip(); el.innerHTML = PACKET(g.best, g.taps); wobble(el, 4 + g.taps * 2);
     const L = this.layer(), r = el.getBoundingClientRect(), o = L.getBoundingClientRect(); burst(L, r.left + r.width / 2 - o.left, r.top + r.height * .2 - o.top, 5 + g.taps * 3, .45);
     if (g.taps < 3) return;
-    const d = this.top(), al = this.al, c = g.next, box = d.querySelector(".unpack"); d.querySelector(".names").style.visibility = "hidden";
-    const [res] = await Promise.all([this.st.ask("packet", { note: c.n, animal: { no: c.no, n: g.n } }), wait(620)]);
-    if (!d.open) return;
-    if (!res.ok) { d.close(); return this.toast(res.gone ? "Somebody opened it already!" : res.message); }
-    (c.r > 2 ? sound.rare : sound.tada).call(sound);
-    const wow = ["", "", "", "a rare one", "a legendary one"][c.r], more = g.waiting > 1;
-    box.innerHTML = `<div class="say">${wow ? `Wow, ${wow}!` : "You found a new one!"}</div><div class="side-by"><div class="flip still">${foundCard(al, c, { found: isoDay() }, new Set(this.st.album.map((a) => a.no)))}<div class="back cover" style="--k:${FOIL[c.r][0]};--k2:#fffdf5"><div>${STAR}</div></div></div><div class="tray" style="visibility:hidden"><button class="btn go" data-a="keep:${c.no}">Put it in my album</button>${more ? `<button class="btn" data-a="nextpack">Open another packet</button>` : ""}</div></div>`;
-    const card = box.querySelector(".acard"), cover = box.querySelector(".cover"), tray = box.querySelector(".tray");
-    // The picture is never moved or changed: the cover comes in on top, and is then lifted away from it.
-    card.style.visibility = "hidden"; this.party(true);
-    if (!calm()) { await cover.animate([{ transform: "scale(.2) rotate(-14deg)", opacity: 0 }, { transform: "scale(1.04)", opacity: 1, offset: .7 }, { transform: "none" }], { duration: 480, easing: "ease-out" }).finished; await wait(260); }
-    card.style.visibility = "";
-    if (!calm()) await cover.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-46px) rotate(-7deg)", opacity: 0 }], { duration: 360, easing: "ease-in" }).finished;
-    cover.remove(); tray.style.visibility = ""; pop(tray);
-    if (d.open) say(`You found ${c.say || c.n}!${wow ? ` That's ${wow}!` : ""}`);
+    const d = this.top(), al = this.al, box = d.querySelector(".unpack"), n = g.cards.length; await wait(620); if (!d.open) return;
+    sound.tada(); this.party(true); g.open = true; for (const c of g.cards) for (const [name] of c.a || []) sound.ahead(name);
+    box.innerHTML = `<div class="say">${n > 1 ? `${["", "", "Two", "Three", "Four", "Five"][n]} new ones! Tap to turn them over.` : "A new one! Tap to turn it over."}</div><div class="three" style="--n:${n}">${g.cards.map((c, i) => `<button class="tcard r${c.r}" data-a="turn:${i}" style="--k:${tint(al, c)};--f:${FOIL[g.best][0]};--f2:${FOIL[g.best][1]}" aria-label="A card, face down"><span class="tf"><span class="tp">${photo(al, c)}</span><span class="tt"><b>${esc(c.n)}</b><small>${esc(c.k.join(" and "))}</small><span class="rar" style="background:${RARITY[c.r].c}">${gems(c.r)}${RARITY[c.r].n}</span></span></span><span class="tcover">${STAR}</span></button>`).join("")}</div><div class="tray row3" style="visibility:hidden"></div>`;
+    box.querySelectorAll(".tcard").forEach((e, i) => move(e, [{ transform: "translateY(120px) scale(.3)", opacity: 0 }, { transform: "scale(1.04)", opacity: 1, offset: .7 }, { transform: "none" }], { duration: 460, delay: i * 130, easing: "ease-out", fill: "backwards" }));
+  },
+  // The picture is never moved or changed: its cover is lifted away from it.
+  async do_turn(i, el) {
+    const g = this.packing, c = g && g.cards[i]; if (!c || !g.open) return;
+    if (el.classList.contains("up")) { cry({ c }); return void hop(el.querySelector(".photo"), 10); }
+    el.classList.add("up"); el.setAttribute("aria-label", c.n); g.up++; const last = g.up === g.cards.length, d = this.top(), wow = ["", "", "", "a rare one", "a legendary one"][c.r];
+    const cover = el.querySelector(".tcover"), L = this.layer(), o = L.getBoundingClientRect(), b = el.getBoundingClientRect();
+    if (c.r > 2) { sound.rare(); this.party(true); } else { sound.trick(); burst(L, b.left + b.width / 2 - o.left, b.top + b.height * .2 - o.top, c.r > 1 ? 16 : 9, .5); }
+    setTimeout(() => d.open && cry({ c }), c.r > 2 ? 700 : 340);
+    const go = calm() ? null : cover.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(-70px) rotate(-9deg) scale(1.02)", opacity: 0 }], { duration: 380, easing: "ease-in" }); if (go) await go.finished.catch(() => {}); cover.remove();
+    if (!last || !d.open) return;
+    await wait(500); if (!d.open) return; const tray = d.querySelector(".tray"), home = this.st.two;
+    d.querySelector(".say").textContent = c.r > 2 ? `Wow, ${wow}!` : g.cards.length > 1 ? "All new!" : "You found a new one!";
+    tray.innerHTML = `<button class="btn go" data-a="keep">${home ? "To the sanctuary!" : "Put them in my album"}</button>`; tray.style.visibility = ""; pop(tray);
+  },
+  // What happens after a pack: the new ones go into their sanctuary, or into the album if they have none.
+  async unpacked(g) {
+    g.gone = true; const last = g.cards[g.cards.length - 1]; await this.noted(last.no);
+    if (this.hv && this.hv.side.cardy) { if (this.hv.view !== "land") return; this.arrive(g.cards.map((c) => (this.st.album.find((a) => a.no === c.no) || {}).uid)); this.hv.visit++; this.note(`Welcome, ${g.cards.map((c) => c.n).join(", ").replace(/, ([^,]*)$/, " and $1")}!`); }
   },
   // Waits for the house to have written the last one down.
-  async noted(n) { for (let i = 0; i < 20 && !this.st.album.some((a) => a.n === n); i++) await wait(120); },
-  async do_keep(no) { const g = this.packing; sound.star(3); this.do_close(); if (g) await this.noted(g.n); this.openAlbum(int(no)); },
-  async do_nextpack() { const g = this.packing; this.do_close(); this.packing = null; if (g) await this.noted(g.n); if (!this.top()) this.openPacket(); },
+  async noted(no) { for (let i = 0; i < 25 && !this.st.album.some((a) => a.no === no); i++) await wait(120); },
+  async do_keep() {
+    const g = this.packing; sound.star(3); if (!g) return this.do_close();
+    if (this.st.two && this.hv && this.hv.side.cardy) return this.do_close();
+    g.gone = true; this.do_close(); await this.noted(g.cards[g.cards.length - 1].no);
+    if (this.st.two) { this.do_into("album"); this.unpacked(g); } else this.openAlbum(g.cards[g.cards.length - 1].no);
+  },
 
   // ---------- looking through it ----------
   do_album() { sound.tap(); const d = this.top(); if (d) this.do_close(); this.openAlbum(); },
-  do_packet() { this.do_close(); this.openPacket(); },
   albumHtml(mark) {
-    const st = this.st, al = this.al, got = new Map(st.album.map((a) => [a.no, a])), n = al.cards.length, p = st.pack(al), per = Math.max(1, Math.floor(n / al.pages));
-    const slot = (c) => (got.has(c.no) ? `<button class="slot${mark === c.no ? " mark" : ""}" data-a="found:${c.no}" aria-label="${esc(c.n)}" style="--k:${tint(al, c)};--rc:${RARITY[c.r].c}"><small>${c.no}</small>${gems(c.r)}${photo(al, c, false, true)}<b>${esc(c.n)}</b></button>` : `<button class="slot no" data-a="hunt:${c.no}" aria-label="Number ${c.no}, not found yet"><small>${c.no}</small><i>?</i></button>`);
+    const st = this.st, al = this.al, got = new Map(st.album.map((a) => [a.no, a])), n = al.cards.length, p = st.thing("pack"), per = Math.max(1, Math.floor(n / al.pages));
+    const slot = (c) => (got.has(c.no) ? `<button class="slot${mark === c.no ? " mark" : ""}" data-a="found:${c.no}" aria-label="${esc(c.n)}" style="--k:${tint(al, c)};--rc:${RARITY[c.r].c}"><small>${c.no}</small>${gems(c.r)}${photo(al, c, { small: true, later: true })}<b>${esc(c.n)}</b></button>` : `<button class="slot no" data-a="hunt:${c.no}" aria-label="Number ${c.no}, not found yet"><small>${c.no}</small><i>?</i></button>`);
     const block = (title, list, note) => `<h3>${title}<span>${note || `${list.filter((c) => got.has(c.no)).length} of ${list.length}`}</span></h3><div class="slots">${list.map(slot).join("")}</div>`;
     const pages = Array.from({ length: Math.min(al.pages, n) }, (_, i) => al.cards.slice(i * per, i === al.pages - 1 ? n : (i + 1) * per)).filter((l) => l.length);
     const last = [...st.album].reverse().slice(0, 6).map((a) => al.by.get(a.no)).filter(Boolean);
-    const bar = p.ready ? `<button class="next" data-a="packet">${PACKET(p.next.r)}<span><b>Open a packet!</b><small>${p.waiting > 1 ? `${p.waiting} are waiting` : "It's ready for you"}</small></span></button>`
-      : p.next ? `<div class="next">${PACKET(p.next.r)}<span>The next packet<span class="bar"><i style="transform:scaleX(${p.part})"></i></span><small>${p.left} ${STAR} to go</small></span></div>` : "";
-    return `<div class="vault album">${closeX}<h2>My ${esc(al.name)}</h2><p>${got.size ? `${got.size} of ${n} found. Tap one to see its card.` : "Open a packet to find your first one."}</p>${bar}
+    return `<div class="vault album">${closeX}<h2>My ${esc(al.name)}</h2><p>${got.size ? `${got.size} of ${n} found. Tap one to see its card.` : "They come in packs. A pack is one of the things in the star shop."}</p>${p ? `<div class="next">${this.forStars(p)}</div>` : ""}
       <div class="kinds">${[1, 2, 3, 4].map((r) => { const l = al.cards.filter((c) => c.r === r); return l.length ? `<span style="color:${RARITY[r].c}">${gems(r)}<span style="color:var(--ink)">${RARITY[r].n} ${l.filter((c) => got.has(c.no)).length} of ${l.length}</span></span>` : ""; }).join("")}</div>
       ${last.length ? block("Newest", last, " ") : ""}${pages.map((l, i) => block(pages.length > 1 ? `Page ${i + 1}` : "The album", l)).join("")}
       ${al.picture && al.credit ? `<p class="cr">${esc(al.credit)}</p>` : ""}</div>`;
@@ -3396,37 +3993,37 @@ Object.assign(Page.prototype, {
     if (!this.al || this.bookOf) return;
     this.bookOf = this.dialog(this.albumHtml(mark), "sheet", () => { this.bookOf = null; }); this.bookOf.mark = mark; this.bookOf.seen = this.albumNow(); this.lookOut(this.bookOf);
   },
-  albumNow() { return this.st.album.length + "/" + this.st.earned; },
-  // Only the pictures on the screen are asked for, once the page has stopped there.
+  albumNow() { return [this.st.album.length, this.st.spare, this.st.val("goal")].join("/"); },
+  // Only the pictures on the screen are asked for, once it has stopped moving there. d is a dialog, or the page itself.
   lookOut(d) {
     if (d.eye) d.eye.disconnect();
-    const near = new Set(), had = d.had = d.had || new Set(); let t;
+    const near = new Set(), had = d.had = d.had || new Set(), here = () => (d.showModal ? d.open : d.isConnected); let t;
     const eye = d.eye = new IntersectionObserver((l) => {
       for (const e of l) near[e.isIntersecting ? "add" : "delete"](e.target);
-      clearTimeout(t); t = setTimeout(() => { if (d.open) for (const i of near) { eye.unobserve(i); had.add(i.src = i.dataset.src); } near.clear(); }, 150);
-    }, { root: d, rootMargin: "80px" });
-    d.querySelectorAll("img[data-src]").forEach((i) => { if (had.has(i.dataset.src)) i.src = i.dataset.src; else eye.observe(i); });
+      clearTimeout(t); t = setTimeout(() => { if (here()) for (const i of near) { eye.unobserve(i); had.add(i.src = i.dataset.src); } near.clear(); }, 150);
+    }, { root: d.showModal ? d : null, rootMargin: "80px" });
+    d.querySelectorAll("img[data-src]:not([src])").forEach((i) => { if (had.has(i.dataset.src)) i.src = i.dataset.src; else eye.observe(i); });
   },
   redrawAlbum() {
     const d = this.bookOf, now = this.albumNow(); if (!d || d.seen === now) return;
     d.seen = now; const y = d.scrollTop; d.querySelector(".body").innerHTML = this.albumHtml(d.mark); d.scrollTop = y; this.lookOut(d);
   },
-  do_hunt(no) { sound.tap(); this.toast(`Number ${no} is still hiding. Jobs bring more packets!`); },
+  do_hunt(no) { sound.tap(); this.toast(`Number ${no} is still hiding in a pack.`); },
   do_found(no) {
     const al = this.al, c = al && al.by.get(int(no)), a = c && this.st.album.find((x) => x.no === c.no); if (!a) return;
-    sound.tap(); const up = this.top(), html = `<div class="side-by"><div class="flip still">${foundCard(al, c, a, new Set(this.st.album.map((x) => x.no)))}</div><div class="tray duo"><button class="btn go" data-a="sayit:${c.no}">${ic("sound")}Tell me about it</button><button class="btn" data-a="close">Back</button></div></div>`;
+    const st = this.st, play = al.alive && this.cfg.battles !== false && st.battles.left, u = esc(a.uid);
+    cry(a); const up = this.top(), html = `<div class="side-by"><div class="flip still">${foundCard(al, c, a, new Set(st.album.map((x) => x.no)))}</div><div class="tray duo"><button class="btn go" data-a="noise:${c.no}">${ic("sound")}Make a noise!</button>${st.two ? `<button class="btn" data-a="care:${u}">Look after it</button>` : ""}${play ? `<button class="btn" data-a="fight:${u}">Go and battle</button>` : ""}<button class="btn" data-a="close">Back</button></div></div>`;
     if (up && up.card) { up.querySelector(".body").innerHTML = html; up.scrollTop = 0; } else this.dialog(html, "clear").card = true; // on to another of its family
-    say(`${c.say || c.n}!`);
   },
-  do_sayit(no) {
-    const c = this.al.by.get(int(no)), best = bestAt(this.al, c), n = c.say || c.n; sound.star(2);
-    say([`${n}!`, kindLine(c), best ? `${n} ${best}.` : ""].filter(Boolean).join(" "));
-  },
+  do_noise(no) { const c = this.al.by.get(int(no)), d = this.top(); if (!c) return; cry({ c }); hop(d && d.querySelector(".pane .photo"), 14); },
 });
 
 // ---------- behind the padlock ----------
 const sw = (act, on, title, sub) => `<button class="sw" role="switch" aria-checked="${!!on}" data-a="${act}"><i></i><span>${title}${sub ? `<small>${sub}</small>` : ""}</span></button>`;
 const stepper = (act, n) => `<div class="step"><button class="sb" data-a="${act}:-1" aria-label="Fewer">${ic("minus")}</button><span>${n}${STAR}</span><button class="sb" data-a="${act}:1" aria-label="More">${ic("plus")}</button></div>`;
+
+// One step up or down: one at a time to begin with, and five at a time from 20.
+const nextStars = (n, d) => Math.max(1, Math.min(500, d > 0 ? (n < 20 ? n + 1 : n - n % 5 + 5) : n <= 20 ? n - 1 : Math.ceil(n / 5) * 5 - 5));
 
 Object.assign(Page.prototype, {
   async do_grownups() {
@@ -3483,7 +4080,16 @@ Object.assign(Page.prototype, {
       ${left.length ? `<div class="sec">Ideas, tap to add</div><div class="wrap">${left.map((x) => `<button class="chip" data-a="idea:${k}:${ideas.indexOf(x)}">${x[0]} ${esc(x[1])} · ${x[2]}</button>`).join("")}</div>` : ""}`;
   },
   tab_jobs() { return this.listTab("jobs", JOB_IDEAS, (on, line) => WHEN.map(([k, n]) => { const l = on.filter((j) => j.when === k); return l.length ? `<div class="sec">${n}</div>${l.map((x) => line(x, l)).join("")}` : ""; }).join("") || `<div class="none">No jobs yet.</div>`); },
-  tab_rewards() { return this.listTab("rewards", REW_IDEAS, (on, line) => { const l = [...on].sort((a, b) => a.stars - b.stars); return l.length ? `<div class="sec">In the shop</div>${l.map((x) => line(x, l)).join("")}` : `<div class="none">The shop is empty.</div>`; }); },
+  // An egg and a pack are always in the shop. What they cost is kept in two helpers, which the script that moves the stars reads as well.
+  tab_rewards() {
+    const st = this.st, c = this.cfg, two = [["egg", "🥚", "An egg", c.egg_first, st.animals.length], ...(st.hasAlbum ? [["pack", "🃏", `A pack of ${esc(this.al.name)}`, c.album.first, st.album.length]] : [])];
+    const fixed = two.map(([k, m, n, first, some]) => { const h = st.h.states[st.id[k]], now = st.usual(k); return `<div class="li q"><span class="em">${m}</span><span class="lt">${n}<small>${some || first >= now ? "Something new in every one" : `The very first one is ${plural(Math.min(first, now), "star")}`}</small></span>${h ? stepper(`price:${k}`, now) : `<span class="pay">${now}${STAR}</span>`}</div>`; }).join("");
+    return this.listTab("rewards", REW_IDEAS, (on, line) => { const l = [...on].sort((a, b) => a.stars - b.stars); return `<div class="sec">Always in the star shop</div>${fixed}<div class="sec">Your rewards</div>${l.length ? l.map((x) => line(x, l)).join("") : `<div class="none">No rewards yet. Tap an idea below, or add your own.</div>`}`; });
+  },
+  async do_price(arg) {
+    const [k, d] = arg.split(":"); sound.tap();
+    try { await this.st.number(k, nextStars(this.st.usual(k), int(d))); } catch (e) { this.toast("That didn't save, please try again"); }
+  },
   async do_idea(arg) {
     const [k, i] = arg.split(":"), x = (k === "jobs" ? JOB_IDEAS : REW_IDEAS)[i];
     const o = k === "jobs" ? { icon: x[0], stars: x[2], when: x[3], check: x[4], once: x[5] } : { icon: x[0], stars: x[2], check: x[3], once: x[4] };
@@ -3511,15 +4117,15 @@ Object.assign(Page.prototype, {
       <div class="f"><span>${job ? "How many stars it earns" : "How many stars it costs"}</span>${stepper("worth", e.stars)}</div>
       ${job ? `<div class="f"><span>When</span><div class="wrap">${WHEN.map(([k, n]) => `<button class="chip" data-a="when:${k}" aria-pressed="${e.when === k}">${n}</button>`).join("")}</div></div>
       <div class="f"><span>Days</span><div class="wrap">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button class="chip" data-a="weekday:${d}" aria-pressed="${e.days.includes(d)}">${DAYS[d]}</button>`).join("")}</div></div>` : ""}
-      ${sw("flag:check", e.check, "A grown-up says yes first", job ? "You get a push with Yes and Not yet" : "Stars are only spent once you say yes")}
-      ${sw("flag:once", e.once, "One-off", job ? "Put away once it's done" : "Leaves the shop once it's won")}</div></div>
+      ${sw("flag:check", e.check, "A grown-up says yes first", job ? "You get a push with Yes and Not yet" : "If you say no, the stars go back")}
+      ${sw("flag:once", e.once, "One-off", job ? "Put away once it's done" : "Leaves the shop once it has been swapped for")}</div></div>
       <div class="btns${e.uid ? " two" : ""}" style="margin-top:18px">${e.uid ? `<button class="btn warn" data-a="drop">${e.sure ? "Tap again to delete" : "Delete"}</button>` : ""}<button class="btn go" data-a="savedit">Save</button></div>`;
   },
   readEdit() { const i = this.vaultDlg.querySelector("[data-f=name]"); if (i) this.vault.edit.name = i.value.trim(); },
   redit(f) { this.readEdit(); const box = this.vaultDlg.querySelector(".emos"), y = box ? box.scrollTop : 0, s = this.vaultDlg.scrollTop; f(this.vault.edit); this.drawVault(true); const b = this.vaultDlg.querySelector(".emos"); if (b) b.scrollTop = y; this.vaultDlg.scrollTop = s; sound.tap(); },
   do_editback() { this.vault.edit = null; this.drawVault(true); },
   do_face(m) { this.redit((e) => { e.icon = m; }); },
-  do_worth(d) { this.redit((e) => { const big = e.k === "rewards" && e.stars + int(d) >= 20 ? 5 : 1; e.stars = Math.max(1, Math.min(500, e.stars + int(d) * big)); }); },
+  do_worth(d) { this.redit((e) => { e.stars = e.k === "rewards" ? nextStars(e.stars, int(d)) : Math.max(1, Math.min(500, e.stars + int(d))); }); },
   do_when(w) { this.redit((e) => { e.when = w; }); },
   do_weekday(d) { this.redit((e) => { d = int(d); e.days = e.days.includes(d) ? e.days.filter((x) => x !== d) : [...e.days, d].sort(); if (!e.days.length) e.days = [d]; }); },
   do_flag(f) { this.redit((e) => { e[f] = !e[f]; }); },
@@ -3538,7 +4144,7 @@ Object.assign(Page.prototype, {
     const days = {}, today = isoDay(), y = new Date(); y.setDate(y.getDate() - 1);
     for (const l of [...this.st.log].reverse()) (days[l.at.slice(0, 10)] = days[l.at.slice(0, 10)] || []).push(l);
     const said = (l) => ({ wait: "waiting for a yes", ask: "asked for", wrapped: "not opened yet", ticket: "ticket not used yet", used: "ticket used" }[l.state] || (l.kind === "gift" ? "present" : ""));
-    return Object.keys(days).slice(0, 21).map((d) => `<div class="day">${d === today ? "Today" : d === isoDay(y) ? "Yesterday" : new Date(d + "T12:00").toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" })}</div>${days[d].map((l) => `<div class="li"><span class="em">${esc(l.icon)}</span><span class="lt">${esc(l.name)}<small>${[clock(l.at), said(l), l.by ? (l.kind === "gift" ? "from " : "yes from ") + esc(l.by) : ""].filter(Boolean).join(", ")}</small></span><span class="pay">${l.kind === "reward" ? "−" : "+"}${l.stars}${STAR}</span><button class="sb" data-a="fix:${esc(l.uid)}" aria-label="Undo">${ic("undo")}</button></div>`).join("")}`).join("") || `<div class="none">Nothing yet. Every star, present and reward is written down here.</div>`;
+    return Object.keys(days).slice(0, 21).map((d) => `<div class="day">${d === today ? "Today" : d === isoDay(y) ? "Yesterday" : new Date(d + "T12:00").toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" })}</div>${days[d].map((l) => `<div class="li"><span class="em">${esc(l.icon)}</span><span class="lt">${esc(l.name)}<small>${[clock(l.at), said(l), l.by ? (l.kind === "gift" ? "from " : "yes from ") + esc(l.by) : ""].filter(Boolean).join(", ")}</small></span><span class="pay">${["reward", "egg", "pack"].includes(l.kind) ? "−" : "+"}${l.stars}${STAR}</span>${l.state === "spent" ? "" : `<button class="sb" data-a="fix:${esc(l.uid)}" aria-label="Undo">${ic("undo")}</button>`}</div>`).join("")}`).join("") || `<div class="none">Nothing yet. Every star is written down here: how it was earned, and what it went to.</div>`;
   },
   async do_fix(uid, el) {
     if (this.vault.sure !== uid) { this.vault.sure = uid; el.classList.add("y"); el.textContent = "Undo?"; return; }
@@ -3546,12 +4152,13 @@ Object.assign(Page.prototype, {
   },
 
   tab_more() {
-    const st = this.st, c = this.cfg, v = this.vault, name = esc(c.child), al = st.got.album && this.al, files = Object.entries(c.prints || {}).filter(([id]) => BY[id]);
-    return `<div class="li"><span class="em">⭐</span><span class="lt">${plural(st.stars, "star")} to spend<small>${st.earned} earned altogether, ${plural(st.animals.length, "animal")} hatched${al ? `, ${st.album.length} ${esc(al.name)} found` : ""}</small></span></div>
-      <div class="sec">How it works</div><p style="line-height:1.45;color:var(--soft)">Jobs earn stars, and stars are swapped for rewards. The first egg hatches after ${plural(c.egg_first, "star")} and then one every ${c.egg_every}, counted on stars earned, so spending never costs an animal. Stars are never taken away as a punishment. The only way to remove one is to undo a mistake in the diary.</p>${c.sanctuary === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">Sanctuary: up to three animals a day would like food, a wash or clean teeth. Each gives a heart, or two if ${name} has done the same job that day: brushing teeth (🪥), a bath (🛁), or a plate or pets job (🍽️ 🐾). Every ${c.gift_every} hearts bring something new to put there. Nothing goes wrong if a day is missed, and hearts are never swapped for stars.</p>`}${c.battles === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">Battles: ${c.battles_free} a day${c.battles_per_job ? `, and ${c.battles_per_job === 1 ? "one" : c.battles_per_job} more for each job done` : ""}. They never cost or earn stars. An animal that loses has a nap and is fine again straight away. Playing with someone doesn't use one up, and doesn't count for ribbons or medals.</p>`}
-      ${al ? `<p style="line-height:1.45;color:var(--soft);margin-top:10px">${esc(al.name)}: the first packet comes after ${plural(c.album.first, "star")} and then one every ${c.album.every}, also counted on stars earned. Nothing comes twice. In every hundred, about ${[1, 2, 3, 4].map((r) => [Math.round(al.cards.filter((x) => x.r === r).length / al.cards.length * 100), RARITY[r].n.toLowerCase()]).filter(([n]) => n).map(([n, w]) => `${n} are ${w}`).join(", ")}, and one of every ten packets or so holds something rare.${al.picture ? " Each picture is shown from the website it belongs to once it has been found, and none are kept here." : ""}${al.site ? ` <a href="${esc(al.site)}" target="_blank" rel="noopener noreferrer" style="color:inherit">See them all on the official site</a>.` : ""}</p>` : ""}
+    const st = this.st, c = this.cfg, v = this.vault, name = esc(c.child), al = st.hasAlbum && this.al, two = st.two, cards = al ? esc(al.name) : "", files = Object.entries(c.prints || {}).filter(([id]) => BY[id]);
+    return `<div class="li"><span class="em">⭐</span><span class="lt">${plural(st.spare, "star")} to use${st.promised ? `, and ${st.promised} waiting for a yes` : ""}<small>${st.earned} earned altogether, ${plural(st.animals.length, "animal")} hatched${al ? `, ${st.album.length} ${esc(al.name)} found` : ""}</small></span></div>
+      <div class="sec">How it works</div><p style="line-height:1.45;color:var(--soft)">Jobs earn stars. In the star shop each star is used once: ${name} chooses whether it goes to an egg${al ? `, a pack of ${cards}` : ""} or a reward, and saves up for one thing at a time. What they cost is in the Rewards tab. Stars are never taken away as a punishment. The only way to remove one is to undo a mistake in the diary.</p>${c.sanctuary === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">${two ? `There are two sanctuaries, one for the animals and one for the ${cards}, and the page opens on the choice between them. In each, up to three a day would` : "Sanctuary: up to three animals a day would"} like food, a wash or clean teeth. Each gives a heart, or two if ${name} has done the same job that day: brushing teeth (🪥), a bath (🛁), or a plate or pets job (🍽️ 🐾). Every ${c.gift_every} hearts bring something new to put there. Nothing goes wrong if a day is missed, and hearts are never swapped for stars.</p>`}${c.battles === false ? "" : `<p style="line-height:1.45;color:var(--soft);margin-top:10px">Battles: ${c.battles_free} a day${c.battles_per_job ? `, and ${c.battles_per_job === 1 ? "one" : c.battles_per_job} more for each job done` : ""}${al && al.alive ? `, shared between the animals and the ${cards}. The rules are this page's own` : ""}. They never cost or earn stars. ${al && al.alive ? "Whoever" : "An animal that"} loses has a nap and is fine again straight away. Playing with someone doesn't use one up, and doesn't count for ribbons or medals.</p>`}
+      ${al ? `<p style="line-height:1.45;color:var(--soft);margin-top:10px">${cards} come ${c.album.size > 1 ? `in packs of ${["", "", "two", "three", "four", "five"][c.album.size]}` : "one at a time"}, and nothing comes twice. In every hundred, about ${[1, 2, 3, 4].map((r) => [Math.round(al.cards.filter((x) => x.r === r).length / al.cards.length * 100), RARITY[r].n.toLowerCase()]).filter(([n]) => n).map(([n, w]) => `${n} are ${w}`).join(", ")}.${c.album.size > 1 ? " Every pack holds something better than common, and the last one turned over is the best." : ""}${al.picture ? ` Each picture is shown from the website it belongs to, once it has been found${al.alive ? " or when it comes to visit for a battle" : ""}. It is shown as it is, and none are kept here.` : ""}${al.site ? ` <a href="${esc(al.site)}" target="_blank" rel="noopener noreferrer" style="color:inherit">See them all on the official site</a>.` : ""}</p>` : ""}
+      ${clips.folder ? `<p style="line-height:1.45;color:var(--soft);margin-top:10px">The noises are recordings. The living New Zealand birds are real ones, most of them from the Department of Conservation, and the dinosaurs are mixed from other animals. Everyone who recorded them is named in CREDITS.md, beside the sound files.</p>` : ""}
       ${files.length ? `<div class="sec">Animals to 3D print</div>${files.map(([id, url]) => `<a class="li pr" href="${esc(url)}" target="_blank" rel="noopener"><span class="mw">${pic(id, 0)}</span><span class="lt">${esc(BY[id].n)}<small>Opens the file to print. Check it over before it's played with.</small></span>${ic("print")}</a>`).join("")}` : ""}
-      <div class="sec">Start fresh</div><p style="line-height:1.45;color:var(--soft);margin-bottom:12px">Clears the stars, the diary, the animals${al ? `, the sanctuary and the ${esc(al.name)}` : " and the sanctuary"}, for when you have finished trying it out. Your jobs and rewards stay.</p>
+      <div class="sec">Start fresh</div><p style="line-height:1.45;color:var(--soft);margin-bottom:12px">Clears the stars, the diary, the animals${two ? `, the ${cards} and both sanctuaries` : al ? `, the sanctuary and the ${cards}` : " and the sanctuary"}, for when you have finished trying it out. Your jobs and rewards stay.</p>
       <button class="btn warn slim" data-a="reset">${v.sure === "reset" ? `Tap again to clear ${name}'s stars` : "Start fresh"}</button>`;
   },
   async do_reset() {
@@ -3584,8 +4191,8 @@ class Tile extends HTMLElement {
   disconnectedCallback() { if (this.st) this.st.stop(); }
   draw() {
     const st = this.st; if (!st.h) return;
-    const lead = st.buddy, e = st.egg(), jobs = st.jobsToday(), left = jobs.filter((j) => !j.log).length, n = st.waiting.length, name = esc(this.cfg.child);
-    const line = !st.ready ? (st.missing.length ? "Not set up yet" : "") : n ? `${plural(n, "thing")} to say yes to` : st.presents.length ? "A present to open" : e.ready ? "An egg is ready to hatch" : !jobs.length ? "No jobs today" : left ? `${plural(left, "job")} to go today` : "Every job done today";
+    const lead = st.buddy, e = st.egg(), g = st.goal, jobs = st.jobsToday(), left = jobs.filter((j) => !j.log).length, n = st.waiting.length, name = esc(this.cfg.child);
+    const line = !st.ready ? (st.missing.length ? "Not set up yet" : "") : n ? `${plural(n, "thing")} to say yes to` : st.presents.length ? "A present to open" : g && g.can ? `Enough stars for ${g.an}` : !jobs.length ? "No jobs today" : left ? `${plural(left, "job")} to go today` : "Every job done today";
     const html = `<style>
       :host{display:block;container-type:inline-size}
       ha-card{display:flex;align-items:center;gap:14px;padding:12px 16px;cursor:pointer;position:relative;overflow:hidden;font-family:"Animal Stars",var(--ha-font-family-body,system-ui),sans-serif;height:100%;box-sizing:border-box;color:#21382f;background:linear-gradient(#bfeaf5,#dff3cf 62%,#7ccb76 63%,#5dbb63)}
@@ -3595,7 +4202,7 @@ class Tile extends HTMLElement {
       .b{position:absolute;right:8px;top:6px;min-width:22px;height:22px;border-radius:11px;background:#e5484d;color:#fff;font-size:14px;font-weight:700;display:grid;place-items:center;padding:0 5px;box-sizing:border-box}
       @container (min-width:640px){.t{flex:0 1 auto;padding:8px 24px 8px 18px}.s{margin-left:auto}}
       @container (max-width:370px){ha-card{gap:8px;padding:10px}.a{width:60px}.e{width:42px;margin:0 9px}.t{padding:7px 10px;border-radius:14px}.t b{font-size:16px}.t span{display:block;font-size:14px;line-height:1.2}.s{font-size:20px;gap:2px;padding:4px 9px 4px 5px}.s svg{width:22px;height:22px}}</style>
-      <ha-card role="button" tabindex="0" aria-label="${name}'s stars: ${st.stars}. ${line}"><div class="a">${lead ? pic(lead.id, lead.look, { hat: st.hat }) : `<div class="e">${eggPic(e.next, 0)}</div>`}</div><div class="t"><b>${name}'s stars</b><span>${line}</span></div><div class="s">${STAR}${st.stars}</div>${n ? `<div class="b">${n}</div>` : ""}</ha-card>`;
+      <ha-card role="button" tabindex="0" aria-label="${name}'s stars: ${st.spare}. ${esc(line)}"><div class="a">${lead ? pic(lead.id, lead.look, { hat: st.hat }) : `<div class="e">${eggPic(e.next, 0)}</div>`}</div><div class="t"><b>${name}'s stars</b><span>${esc(line)}</span></div><div class="s">${STAR}${st.spare}</div>${n ? `<div class="b">${n}</div>` : ""}</ha-card>`;
     if (html !== this.was) { this.was = html; this.shadowRoot.innerHTML = html; }
   }
 }
